@@ -22,6 +22,7 @@ describe('manual registry', () => {
 			'resume-tailor-system',
 			'skill-brainstorm',
 			'resume-answer-sheet',
+			'humanizer',
 		])
 		for (const m of MANUALS) {
 			expect(m.description.length).toBeGreaterThan(20)
@@ -34,12 +35,22 @@ describe('manual registry', () => {
 		expect(MANUAL_INDEX).toContain('resume-tailor-system:')
 		expect(MANUAL_INDEX).toContain('skill-brainstorm:')
 		expect(MANUAL_INDEX).toContain('resume-answer-sheet:')
-		expect(MANUAL_INDEX.length).toBeLessThan(2500)
+		expect(MANUAL_INDEX).toContain('humanizer:')
+		expect(MANUAL_INDEX.length).toBeLessThan(3000)
 	})
 
 	it('looks up by exact trimmed name only', () => {
 		expect(getManual('  cover-letter-writer  ')?.name).toBe('cover-letter-writer')
 		expect(getManual('nope')).toBeUndefined()
 		expect(getManual('')).toBeUndefined()
+	})
+
+	it('cross-links every manual to all the others (nav integrity)', () => {
+		for (const m of MANUALS) {
+			const others = MANUALS.map((o) => o.name).filter((n) => n !== m.name)
+			for (const name of others) {
+				expect(m.body, `${m.name} should link ${name}`).toContain(name)
+			}
+		}
 	})
 })

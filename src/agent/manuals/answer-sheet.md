@@ -25,6 +25,13 @@ Cover letters are a different exam (§6): the resume answers "what have you done
 
 Language: reply in the user's language.
 
+## Related manuals
+
+- `cover-letter-writer` — cover letter structure; §6 here decides the material.
+- `skill-brainstorm` — inventory (step ①) too thin; excavate with probes before mapping.
+- `humanizer` — run translated bullets and summaries through it before proposing.
+- `resume-tailor-system` — tool mechanics (overrides, visibility, letter fields).
+
 ---
 
 # New-Grad Resume & Application Writing Guide

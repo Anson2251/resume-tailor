@@ -786,7 +786,7 @@ function onKeydown(event: KeyboardEvent): void {
 								>
 									<div class="flex shrink-0 items-center gap-2">
 										<h4 class="text-sm font-semibold text-heading">Models</h4>
-										<FwbTooltip placement="right">
+										<FwbTooltip placement="auto">
 											<template #trigger>
 												<span
 													class="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-neutral-tertiary text-xs text-body-subtle"
@@ -867,7 +867,7 @@ function onKeydown(event: KeyboardEvent): void {
 						<FwbCard class="p-5">
 							<div class="flex items-center gap-2">
 								<h3 class="text-sm font-semibold text-heading">Default agent model</h3>
-								<FwbTooltip placement="right">
+								<FwbTooltip placement="auto">
 									<template #trigger>
 										<span
 											class="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-neutral-tertiary text-xs text-body-subtle"
@@ -932,7 +932,7 @@ function onKeydown(event: KeyboardEvent): void {
 								<h3 class="text-sm font-semibold text-heading">
 									{{ thinkingControl.kind === 'toggle' ? 'Thinking' : 'Reasoning effort' }}
 								</h3>
-								<FwbTooltip placement="right">
+								<FwbTooltip placement="auto">
 									<template #trigger>
 										<span
 											class="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-neutral-tertiary text-xs text-body-subtle"

@@ -34,6 +34,7 @@ function mutate() {
 		setVisibility: vi.fn(),
 		setTitle: vi.fn(),
 		setSummary: vi.fn(),
+		confirmHide: vi.fn(async () => false),
 		saveNote: vi.fn(() => null),
 		deleteNote: vi.fn(() => false),
 		patchNote: vi.fn((): PatchResult => ({ ok: false, reason: 'not_found', matches: 0 })),
@@ -53,17 +54,31 @@ describe('hybrid guard', () => {
 		expect(m.applyOverride).toHaveBeenCalledWith('e1', { bullets: '- shipped X' })
 	})
 
-	it('refuses mass-hide without mutating', async () => {
-		const m = mutate()
+	it('asks to confirm a mass-hide via dialog, then honors the answer', async () => {
+		const declined = mutate()
 		const tools = agentToolsFor(
 			{ id: 'j1', view: { experience: ['e1', 'e2', 'e3', 'e4'] }, overrides: {} } as never,
 			masterWith(['e1', 'e2', 'e3', 'e4']),
-			m,
+			declined,
 		)
 		const vis = tools.find((t) => t.name === 'set_visibility')!
 		const res = await vis.execute('call-2', { section: 'experience', ids: ['e1'] })
-		expect(m.setVisibility).not.toHaveBeenCalled()
-		expect(res.details).toMatchObject({ needsConfirm: true })
+		expect(declined.confirmHide).toHaveBeenCalledWith(3, 4)
+		expect(declined.setVisibility).not.toHaveBeenCalled()
+		expect(res.details).toMatchObject({ cancelled: true })
+
+		const accepted = mutate()
+		vi.mocked(accepted.confirmHide).mockResolvedValue(true)
+		const tools2 = agentToolsFor(
+			{ id: 'j1', view: { experience: ['e1', 'e2', 'e3', 'e4'] }, overrides: {} } as never,
+			masterWith(['e1', 'e2', 'e3', 'e4']),
+			accepted,
+		)
+		const res2 = await tools2
+			.find((t) => t.name === 'set_visibility')!
+			.execute('call-3', { section: 'experience', ids: ['e1'] })
+		expect(accepted.setVisibility).toHaveBeenCalledWith('experience', ['e1'])
+		expect(res2.details).toMatchObject({ confirmed: true })
 	})
 
 	it('adds experience and project entries through dedicated tools', async () => {

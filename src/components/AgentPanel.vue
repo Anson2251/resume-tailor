@@ -170,6 +170,13 @@ const chat = useAgentChat(
 			if (section === 'custom') return
 			if (Array.isArray(view[section])) view[section] = ids
 		},
+		confirmHide: (hidden, total) =>
+			confirmDialog({
+				title: `Hide ${hidden} of ${total} items?`,
+				body: `Mira wants to hide ${hidden} of the ${total} shown items in this section. You can unhide them anytime — nothing is deleted.`,
+				confirmLabel: 'Hide them',
+				danger: true,
+			}),
 		setTitle: (title) => {
 			props.job.title = title
 		},

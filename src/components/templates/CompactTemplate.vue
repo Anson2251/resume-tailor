@@ -79,6 +79,16 @@ function sectionDirection(id: string): 'row' | 'col' {
 	return sectionConfig(id)?.direction === 'row' ? 'row' : 'col'
 }
 
+/** Project links display without the protocol (like the contact line); href keeps the full URL. */
+function displayUrl(value: string): string {
+	return value.trim().replace(/^https?:\/\//, '')
+}
+
+function linkHref(value: string): string {
+	const v = value.trim()
+	return v.startsWith('http') ? v : `https://${v}`
+}
+
 function dateRange(start: string, end: string, current: boolean): string {
 	const s = (start || '').trim()
 	const e = current ? 'Present' : (end || '').trim()
@@ -121,8 +131,8 @@ const shown = computed(() => ({
 						style="padding-top: calc(0.4rem * var(--sp, 1))"
 					>
 						<h2
-							class="border-b border-black pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
-							style="font-variant: small-caps"
+							class="border-b pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
+							:style="{ color: accent, borderColor: accent, fontVariant: 'small-caps' }"
 						>
 							{{ sectionTitle('summary', 'Summary') }}
 						</h2>
@@ -134,8 +144,8 @@ const shown = computed(() => ({
 						style="padding-top: calc(0.4rem * var(--sp, 1))"
 					>
 						<h2
-							class="border-b border-black pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
-							style="font-variant: small-caps"
+							class="border-b pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
+							:style="{ color: accent, borderColor: accent, fontVariant: 'small-caps' }"
 						>
 							{{ sectionTitle('education', 'Education') }}
 						</h2>
@@ -181,8 +191,8 @@ const shown = computed(() => ({
 						style="padding-top: calc(0.4rem * var(--sp, 1))"
 					>
 						<h2
-							class="border-b border-black pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
-							style="font-variant: small-caps"
+							class="border-b pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
+							:style="{ color: accent, borderColor: accent, fontVariant: 'small-caps' }"
 						>
 							{{ sectionTitle('experience', 'Experience') }}
 						</h2>
@@ -212,7 +222,9 @@ const shown = computed(() => ({
 									<h3 class="text-[11px] font-bold">{{ job.role || 'Role' }}</h3>
 									<span class="shrink-0 text-[10.5px]">{{ dateRange(job.startDate, job.endDate, job.current) }}</span>
 								</div>
-								<p class="text-[10.5px] italic">{{ [job.company, job.location].filter(Boolean).join(' · ') }}</p>
+								<p class="text-[10.5px] italic">
+									{{ [job.company, job.location].filter(Boolean).join(' · ') }}
+								</p>
 								<MarkdownText
 									v-if="job.bullets"
 									:source="job.bullets"
@@ -227,8 +239,8 @@ const shown = computed(() => ({
 						style="padding-top: calc(0.4rem * var(--sp, 1))"
 					>
 						<h2
-							class="border-b border-black pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
-							style="font-variant: small-caps"
+							class="border-b pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
+							:style="{ color: accent, borderColor: accent, fontVariant: 'small-caps' }"
 						>
 							{{ sectionTitle('projects', 'Projects') }}
 						</h2>
@@ -241,7 +253,13 @@ const shown = computed(() => ({
 									<div class="flex items-baseline justify-between gap-3">
 										<h3 class="text-[11px] font-bold">
 											{{ project.name || 'Project'
-											}}<span v-if="project.tech" class="font-normal italic"> | {{ project.tech }}</span>
+											}}<span v-if="project.tech" class="font-normal italic"> | {{ project.tech }}</span
+											><span v-if="project.link && project.link.trim()" class="font-normal italic">
+												|
+												<a :href="linkHref(project.link)" class="underline underline-offset-2">{{
+													displayUrl(project.link)
+												}}</a></span
+											>
 										</h3>
 										<span class="shrink-0 text-[10.5px]">{{
 											dateRange(project.startDate, project.endDate, false)
@@ -256,7 +274,15 @@ const shown = computed(() => ({
 							</div>
 							<article v-else v-for="project in shown.projects" :key="project.id">
 								<div class="flex items-baseline justify-between gap-3">
-									<h3 class="text-[11px] font-bold">{{ project.name || 'Project' }}</h3>
+									<h3 class="text-[11px] font-bold">
+										{{ project.name || 'Project'
+										}}<span v-if="project.link && project.link.trim()" class="font-normal italic">
+											|
+											<a :href="linkHref(project.link)" class="underline underline-offset-2">{{
+												displayUrl(project.link)
+											}}</a></span
+										>
+									</h3>
 									<span class="shrink-0 text-[10.5px]">{{ dateRange(project.startDate, project.endDate, false) }}</span>
 								</div>
 								<p v-if="project.tech" class="text-[10.5px] italic">{{ project.tech }}</p>
@@ -275,14 +301,18 @@ const shown = computed(() => ({
 						style="padding-top: calc(0.4rem * var(--sp, 1))"
 					>
 						<h2
-							class="border-b border-black pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
-							style="font-variant: small-caps"
+							class="border-b pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
+							:style="{ color: accent, borderColor: accent, fontVariant: 'small-caps' }"
 						>
 							{{ sectionTitle('skills', 'Technical Skills') }}
 						</h2>
-						<div style="margin-top: 0.2rem; display: flex; flex-direction: column; gap: 0.1rem">
+						<div
+							:class="sectionDirection(sid) === 'row' ? 'entry-row-xs' : 'flex flex-col gap-[0.1rem]'"
+							style="margin-top: 0.2rem"
+						>
 							<p v-for="group in shown.skills" :key="group.id" class="text-[10.5px] leading-[1.35]">
-								<strong>{{ group.category || 'Category' }}:</strong> {{ splitComma(group.items).join(', ') }}
+								<strong>{{ group.category || 'Category' }}:</strong>
+								{{ splitComma(group.items).join(', ') }}
 							</p>
 						</div>
 					</section>
@@ -292,8 +322,8 @@ const shown = computed(() => ({
 						style="padding-top: calc(0.4rem * var(--sp, 1))"
 					>
 						<h2
-							class="border-b border-black pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
-							style="font-variant: small-caps"
+							class="border-b pb-px text-[11px] font-bold tracking-[0.06em] uppercase"
+							:style="{ color: accent, borderColor: accent, fontVariant: 'small-caps' }"
 						>
 							{{ customTitleText(sid) }}
 						</h2>

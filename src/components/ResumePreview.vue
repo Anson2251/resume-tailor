@@ -297,7 +297,7 @@ function onViewportWheel(event: WheelEvent): void {
 	<div class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
 		<div class="no-print mb-2 flex shrink-0 flex-wrap items-center gap-4">
 			<!-- Style -->
-			<FwbDropdown placement="bottom" content-wrapper-class="w-[17rem] p-4">
+			<FwbDropdown content-wrapper-class="w-[17rem] p-4">
 				<template #trigger>
 					<button
 						type="button"
@@ -453,7 +453,7 @@ function onViewportWheel(event: WheelEvent): void {
 				</div>
 			</FwbDropdown>
 			<!-- Sections: order, names, visibility (saved per profile) -->
-			<FwbDropdown placement="left" content-wrapper-class="w-[19rem] p-4">
+			<FwbDropdown content-wrapper-class="w-[19rem] p-4">
 				<template #trigger>
 					<button
 						type="button"

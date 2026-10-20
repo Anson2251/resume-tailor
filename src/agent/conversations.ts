@@ -41,9 +41,12 @@ export function conversationsFromThread(thread: ChatThread): Conversation[] {
 export function conversationTitle(convo: Conversation, max = 42): string {
 	if (convo.title.trim()) return convo.title.trim()
 	const leaf = getDefaultLeaf(convo.thread)
-	const firstUser = leaf ? getPathTo(convo.thread, leaf).find((m) => m.role === 'user') : undefined
+	// System notices (e.g. JD attach/replace events) are not the user's words —
+	// never title a session after one when real user text exists.
+	const path = leaf ? getPathTo(convo.thread, leaf) : []
+	const firstUser = path.find((m) => m.role === 'user' && !isJdNotice(m.text)) ?? path.find((m) => m.role === 'user')
 	const clean = (firstUser?.text ?? '').replace(/\s+/g, ' ').trim()
-	if (!clean) return 'New conversation'
+	if (!clean || (firstUser && isJdNotice(firstUser.text))) return 'New conversation'
 	return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean
 }
 
@@ -60,6 +63,17 @@ export function conversationBranches(convo: Conversation): string[] {
 export function pushMessage(convo: Conversation, msg: ChatMsg, parentId?: string | null): void {
 	addMessage(convo.thread, msg, parentId)
 	touchConversation(convo)
+}
+
+/**
+ * Marker for system-event notices posted into a thread as `user` messages so
+ * they replay into the LLM transcript (which only carries user/assistant
+ * text). Rendered as ordinary bubbles; the prefix marks them as events.
+ */
+export const JD_NOTICE_PREFIX = '📄 '
+
+export function isJdNotice(text: string): boolean {
+	return (text || '').startsWith(JD_NOTICE_PREFIX)
 }
 
 /**

@@ -18,7 +18,13 @@ import {
 	syncDraftingCalls,
 	type ChatMsg,
 } from './threads'
-import { activeConversation, pushMessage, touchConversation, type Conversation } from './conversations'
+import {
+	activeConversation,
+	pushMessage,
+	touchConversation,
+	JD_NOTICE_PREFIX,
+	type Conversation,
+} from './conversations'
 import { agentToolsFor, type JobMutations } from './tools'
 import { composeSystemPrompt } from './context'
 
@@ -282,6 +288,39 @@ function toLlmText(text: string): Message[] {
 }
 
 /**
+ * Identity of the attached JD: changing the posting PDF changes the ref id or
+ * the extraction stamp, so a fingerprint compare catches attaches, replaces,
+ * and removals without diffing the (possibly long) extracted text.
+ */
+export function jdFingerprint(job: Job): string {
+	return `${job.jdSource?.pdfRefId ?? ''}|${job.jdSource?.extractedAt ?? ''}|${(job.jobDescription ?? '').length}`
+}
+
+const EMPTY_JD_PRINT = '||0'
+
+/**
+ * Notice posted when the JD changed since the last request, or null when it
+ * did not. Posted as a `user` message so it replays into the LLM transcript
+ * (which only carries user/assistant text) and tells the model to re-read the
+ * posting instead of tailoring against the stale one. Pure for tests.
+ */
+export function jdChangeNotice(prevPrint: string, job: Job): string | null {
+	const next = jdFingerprint(job)
+	if (next === prevPrint) return null
+	const had = prevPrint !== EMPTY_JD_PRINT
+	const has = next !== EMPTY_JD_PRINT
+	const label =
+		job.jdSource?.filename || job.jobDescription?.trim()
+			? `${job.jdSource?.filename || 'posting'}${job.jdSource ? ` (${job.jdSource.pageCount} pages)` : ''}`
+			: null
+	if (!had && has)
+		return `${JD_NOTICE_PREFIX}A job description was attached${label ? ` (${label})` : ''}. Earlier help was generic — call read_jd and ground further tailoring in it.`
+	if (had && !has)
+		return `${JD_NOTICE_PREFIX}The job description was removed. Give only generic help until a new posting is attached.`
+	return `${JD_NOTICE_PREFIX}The job description was replaced${label ? ` (${label})` : ''}. Earlier tailoring targeted the old posting — call read_jd and treat earlier JD-specific suggestions as stale.`
+}
+
+/**
  * Bound the context window but keep the leading system message(s) intact:
  * they carry the prompt and the tool declarations. Truncate at message
  * boundaries (newest retained) instead of slicing one blob of text
@@ -447,6 +486,32 @@ export function useAgentChat(
 		const headMsg = head as { content?: unknown; [k: string]: unknown }
 		if (headMsg.content === next) return
 		agent.state.messages = [{ ...head, content: next } as AgentMessage, ...tail]
+	}
+
+	// The posting a request was last grounded in. Refreshing the system prompt
+	// is not enough on its own: earlier turns carry the old JD in their tool
+	// results, so without an explicit event the model keeps tailoring against
+	// the stale posting.
+	let lastJdPrint = jdFingerprint(job)
+
+	/**
+	 * Post a JD attach/replace/remove notice when the posting changed since
+	 * the last request — into the persisted thread (future replays) and the
+	 * live transcript (this run). No-op otherwise.
+	 */
+	function injectJdNoticeIfChanged(): void {
+		const notice = jdChangeNotice(lastJdPrint, job)
+		lastJdPrint = jdFingerprint(job)
+		if (!notice) return
+		pushMessage(
+			convo.value,
+			{ id: uid(), role: 'user', text: notice, timestamp: Date.now() },
+			getDefaultLeaf(convo.value.thread),
+		)
+		agent.state.messages = [
+			...agent.state.messages,
+			{ role: 'user', content: [{ type: 'text', text: notice }], timestamp: Date.now() } as AgentMessage,
+		]
 	}
 
 	/** Replay a persisted branch into the live transcript (keeps the system head). */
@@ -620,6 +685,7 @@ export function useAgentChat(
 			return
 		}
 		refreshSystemPrompt()
+		injectJdNoticeIfChanged()
 		sending.value = true
 		assistantStreaming.value = false
 		const now = Date.now()
@@ -705,6 +771,9 @@ export function useAgentChat(
 		// Replay the parent branch so the new turn doesn't inherit a
 		// superseded assistant/tool transcript.
 		syncTranscript(thread, parent)
+		// Past the sync so the notice reaches this run even when the replay
+		// path predates it (the thread copy keeps it for future replays).
+		injectJdNoticeIfChanged()
 		sending.value = true
 		assistantStreaming.value = false
 		const draftParent = newUser ? newUser.id : parent

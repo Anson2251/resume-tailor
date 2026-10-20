@@ -9,11 +9,18 @@ A cover letter is a one-page argument that says: _you [specific candidate] are a
 
 Your job is to produce a cover letter that a busy hiring manager will actually finish, that connects the candidate's real experience to the employer's stated needs, and that sounds like a human wrote it on purpose.
 
+## Related manuals
+
+- `resume-tailor-system` — letter fields, tools, and what Mira can and cannot change.
+- `resume-answer-sheet` §6 — cover letters answer "why us, why now", not "what have you done"; use it for material selection.
+- `skill-brainstorm` — when the personal angle ("why this role?") is thin, excavate it with probes.
+- `humanizer` — run the finished draft through it before proposing; structure stays here, wording polish there.
+
 ## Core principles
 
 These principles drive every decision below. When in doubt, return to them.
 
-1. **The letter is a bridge, not a replica.** A resume lists. A cover letter argues. If a sentence could appear verbatim on the resume, it doesn't belong in the letter unless it's doing new work.
+1. **The letter is a bridge, not a replica.** A resume lists. A cover letter argues. The resume carries the _what_ — scope, stack, measured results. The letter carries the _why and how_ — the thinking a bullet can't hold: why this stack or pattern over the alternatives, what trade-off was accepted, what value drove the call. If a sentence could appear verbatim on the resume, it doesn't belong in the letter unless it's doing new work.
 2. **Specificity beats enthusiasm.** "I am very passionate about your company" tells the reader nothing. "Your team's work on X is why I built Y" tells them you did your homework.
 3. **Show, don't tell.** Anyone can claim to be a team player. The letter earns the claim by narrating a specific situation, the action taken, and the result.
 4. **Mirror the employer's language.** If the posting says "attention to detail," the letter should use that phrase — not "meticulous" or "thorough." ATS systems and human skimmers both scan for the posting's vocabulary.
@@ -96,6 +103,10 @@ Notice the difference from the "telling" version:
 > Showing: the paragraph above.
 
 "Showing" is longer but it's doing work. "Telling" is short and worthless.
+
+#### What belongs here (and what stays on the resume)
+
+Assume the hiring manager has the resume open next to the letter. Metrics, titles, and scope already live there — repeating them wastes the letter's only advantage: it can explain _judgment_. For each example, keep the result on the resume and put the reasoning here: why this stack or tool over the alternatives, why this pattern or design, what constraint forced the trade-off, what you'd choose differently next time. That material is rarely written down — ask the user for it directly ("why did you pick X over Y?", "what broke that made you choose Z?"), and check the Notebook for saved project background before asking. A body paragraph that only restates resume bullets is answering the wrong exam (see `resume-answer-sheet` §6).
 
 #### Closing (two to three sentences)
 
@@ -186,6 +197,7 @@ Before returning a draft, verify:
 - [ ] The role and company are named correctly (no template artifacts)
 - [ ] The opening contains a specific hook, not generic enthusiasm
 - [ ] Every body paragraph contains at least one S.T.A.R. example
+- [ ] Each example adds the reasoning behind a choice, not just its result (no paragraph the resume already states)
 - [ ] The posting's key vocabulary appears in the letter
 - [ ] No sentence is a copy of a resume line
 - [ ] The closing has a clear next step and contact info

@@ -89,6 +89,8 @@ function submitEdit(): void {
 	showEdit.value = false
 }
 
+defineExpose({ openEdit })
+
 function rowClass(active: boolean): string {
 	return active ? 'border-brand-subtle bg-brand-softer font-semibold' : 'border-transparent hover:bg-neutral-tertiary'
 }

@@ -5,6 +5,10 @@ import type { MasterResume, MemoryNote } from '../data/types'
 
 const master = defineModel<MasterResume>({ required: true })
 
+const props = defineProps<{
+	activeNoteId?: string | null
+}>()
+
 const notes = computed<MemoryNote[]>(() => master.value.notes || [])
 const selectedId = ref<string | null>(null)
 const draftTitle = ref('')
@@ -24,6 +28,14 @@ watch(
 		const note = selected.value
 		draftTitle.value = note?.title || ''
 		draftBody.value = note?.body || ''
+	},
+	{ immediate: true },
+)
+
+watch(
+	() => props.activeNoteId,
+	(id) => {
+		if (id && notes.value.some((n) => n.id === id)) select(id)
 	},
 	{ immediate: true },
 )

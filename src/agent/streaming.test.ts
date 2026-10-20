@@ -7,6 +7,7 @@ import { blankResume } from '../data/resume'
 import { blankJob } from '../data/workspace'
 import type { JobMutations, PatchResult } from './tools'
 import { useAgentChat } from './useAgentChat'
+import { jdChangeNotice, jdFingerprint } from './useAgentChat'
 import { activeConversation } from './conversations'
 import { toolArgsJson, toolResultJson } from './threads'
 import type { Job } from '../data/types'
@@ -132,6 +133,7 @@ function testMutate(seen: { overrides: [string, Record<string, string | boolean>
 		setCoverLetter: () => {},
 		setLetterField: () => {},
 		setVisibility: () => {},
+		confirmHide: async () => false,
 		setTitle: () => {},
 		setSummary: () => {},
 		saveNote: () => null,
@@ -572,6 +574,63 @@ it('grounds the system prompt with the attached JD', async () => {
 
 	const body = JSON.parse(String(requests[0].init.body))
 	expect(JSON.stringify(body.system)).toContain('Vue and TypeScript')
+})
+
+it('notices JD attach/replace/remove exactly once (pure)', () => {
+	const master = blankResume()
+	const job = blankJob('Test job', master)
+	const empty = jdFingerprint(job)
+	expect(jdChangeNotice(empty, job)).toBe(null)
+
+	job.jobDescription = 'Need Vue experience.'
+	job.jdSource = { filename: 'a.pdf', pageCount: 1, extractedAt: '2026-01-01T00:00:00.000Z', pdfRefId: 'j.pdf' }
+	const attached = jdChangeNotice(empty, job)
+	expect(attached).toContain('attached')
+	expect(attached).toContain('read_jd')
+
+	const print = jdFingerprint(job)
+	expect(jdChangeNotice(print, job)).toBe(null)
+
+	job.jobDescription = 'Need React experience.'
+	job.jdSource = { ...job.jdSource, filename: 'b.pdf', extractedAt: '2026-02-02T00:00:00.000Z' }
+	const replaced = jdChangeNotice(print, job)
+	expect(replaced).toContain('replaced')
+
+	const print2 = jdFingerprint(job)
+	job.jobDescription = ''
+	job.jdSource = null
+	const removed = jdChangeNotice(print2, job)
+	expect(removed).toContain('removed')
+	expect(jdChangeNotice(jdFingerprint(job), job)).toBe(null)
+})
+
+it('tells the model when the JD is replaced mid-conversation', async () => {
+	mockFetch([textTurn('First.'), textTurn('Second.')])
+	await setApiKey('anthropic', 'sk-test-key')
+	const master = blankResume()
+	const job = blankJob('Test job', master)
+	job.jobDescription = 'Old posting about Java.'
+	job.jdSource = { filename: 'old.pdf', pageCount: 1, extractedAt: '2026-01-01T00:00:00.000Z', pdfRefId: 'j.pdf' }
+	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
+	const chat = useAgentChat(job, master, testMutate(seen), DEFAULT_MODEL, {
+		systemPrompt: 'Test system prompt.',
+	})
+	await chat.send('Tailor me.')
+
+	// Replace the posting between messages.
+	job.jobDescription = 'New posting about Vue and TypeScript.'
+	job.jdSource = { filename: 'new.pdf', pageCount: 2, extractedAt: '2026-02-02T00:00:00.000Z', pdfRefId: 'j.pdf' }
+	await chat.send('Again.')
+
+	expect(requests.length).toBe(2)
+	const second = JSON.parse(String(requests[1].init.body))
+	const flat = JSON.stringify(second.messages)
+	expect(flat).toContain('job description was replaced')
+	expect(flat).toContain('read_jd')
+	// The new posting itself arrives via the refreshed system prompt.
+	expect(JSON.stringify(second.system)).toContain('Vue and TypeScript')
+	// The notice persists in the thread exactly once.
+	expect(threadTexts(job).filter((t) => t.startsWith('📄 '))).toHaveLength(1)
 })
 
 it('keeps streamed text when a later provider request fails', async () => {

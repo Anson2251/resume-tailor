@@ -7,6 +7,15 @@ description: How the Resume Tailor app itself works (Master vs job views, overri
 
 Resume Tailor keeps **one shared Master resume** plus **one profile per job application**. Each job profile is a tailored _view_ over the Master — never a copy. This manual tells you the mechanics so you can answer software questions truthfully and never fight the model.
 
+## Related manuals
+
+Mechanics only — for the work itself, read the manual that owns it:
+
+- `cover-letter-writer` — drafting or improving any cover letter.
+- `skill-brainstorm` — thin resume or blank section: excavate real history before drafting.
+- `resume-answer-sheet` — student/new-grad resumes, or archive-style, unquantified, one-size-fits-all drafts.
+- `humanizer` — wording sounds chatbot-written; run it over drafts before proposing them.
+
 ## Core model
 
 - **Master** holds the canonical content: contact, experience, projects, education, skills, custom sections. It has no JD, no headline title, no summary, no cover letter.
@@ -35,13 +44,13 @@ Resume Tailor keeps **one shared Master resume** plus **one profile per job appl
 - `add_experience_item(role, company, location?, startDate?, endDate?, current?, bullets?)` / `add_project_item(name, link?, tech?, startDate?, endDate?, bullets?)` — create one new entry from facts the user gave you (role+company, or name, required). Allowed on Master too: saves to the shared Master and shows on the active job. Never invent the facts — ask first, add only after they confirm.
 - `update_title`, `update_summary` — job headline/summary. **Refuse on Master** with guidance to switch to a job.
 - `update_cover_letter(text)` — letter **body** (markdown). `update_letter_field(field, value)` — structured fields: recipientTitle, recipientAddress, jobTitle, postingNumber, showReLine, signoff, dateMode, dateCustom, credentialLine. **Refuse on Master.**
-- `set_visibility(section, ids)` — replace the shown-id list for one section. Hiding **more than half** of the shown items refuses with `needsConfirm` — explain why first, let the user confirm in the UI.
+- `set_visibility(section, ids)` — replace the shown-id list for one section. Hiding **more than half** of the shown items pops a confirmation dialog and waits — explain why first, then call it once; a decline leaves everything unchanged.
 - `read_manual(name)` — this manual system. Read a manual when its trigger matches instead of guessing.
 - Mira **cannot** change templates, accents, fonts, columns, section order, or delete items — those are user-side UI actions. Say so and point at the right panel instead of pretending.
 
 ## Job description (JD)
 
-- JD text is **readonly**, extracted once from an attached PDF. Only replacing the PDF updates it. Master never holds a JD.
+- JD text is **readonly**, extracted once from an attached PDF. Only replacing the PDF updates it. Master never holds a JD. Attaching or replacing posts a notice into the job's chat, so the next message re-reads the posting instead of tailoring against the stale one.
 - If no JD is attached, say so and give only generic help — never tailor against an imagined posting.
 
 ## Cover letter structure

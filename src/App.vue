@@ -9,6 +9,7 @@ import {
 	ChevronRight16Regular,
 	DocumentAdd16Regular,
 	DocumentArrowDown16Regular,
+	Search16Regular,
 	Settings16Regular,
 	WeatherMoon16Regular,
 	WeatherSunny16Regular,
@@ -22,6 +23,7 @@ import JobList from './components/JobList.vue'
 import AgentPanel from './components/AgentPanel.vue'
 import JDViewer from './components/JDViewer.vue'
 import NotebookPanel from './components/NotebookPanel.vue'
+import SearchPanel from './components/SearchPanel.vue'
 import { FwbButton, FwbButtonGroup, FwbDropdown, FwbModal } from 'flowbite-vue'
 import AppSplash from './components/AppSplash.vue'
 import DialogHost from './components/DialogHost.vue'
@@ -55,6 +57,32 @@ const workspace = reactive(blankWorkspace())
 const loaded = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const settingsOpen = ref(false)
+
+// Global search across job profiles and notebook notes.
+const searchOpen = ref(false)
+const selectedNoteId = ref<string | null>(null)
+
+function openProfileFromSearch(id: string): void {
+	if (workspace.jobs.some((j) => j.id === id)) {
+		workspace.activeJobId = id
+		workspace.activeProfileId = id
+	}
+	searchOpen.value = false
+}
+
+function openNoteFromSearch(id: string): void {
+	selectedNoteId.value = id
+	// Make sure a Notebook pane is visible so the note can be read/edited.
+	if (paneA.value !== 'notes' && paneB.value !== 'notes') setPane('b', 'notes')
+	searchOpen.value = false
+}
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+		event.preventDefault()
+		searchOpen.value = true
+	}
+}
 
 // Agent identity for the chat panels: remounts them when the configured
 // model or behavior changes in the settings page.
@@ -456,6 +484,14 @@ function updateJob(payload: { id: string; name: string; company: string; role: s
 	if (payload.name) job.name = payload.name
 	job.company = payload.company
 	job.jobTitleTarget = payload.role
+}
+
+/** After a JD attach/replace, open the Edit-job dialog so company/role stay with the posting. */
+const jobListRef = ref<{ openEdit: (job: Job) => void } | null>(null)
+function promptJobInfo(): void {
+	const job = activeJob.value
+	if (!job || job.kind === 'master') return
+	jobListRef.value?.openEdit(job)
 }
 
 interface UndoSnapshot {
@@ -867,6 +903,7 @@ onMounted(async () => {
 		delete document.body.dataset.printDoc
 		clearExportPageSize()
 	})
+	window.addEventListener('keydown', onGlobalKeydown)
 	try {
 		await restore()
 	} finally {
@@ -944,6 +981,16 @@ onMounted(async () => {
 						size="sm"
 						square
 						color="alternative"
+						title="Search notes and profiles (Ctrl+K / ⌘K)"
+						aria-label="Search notes and profiles"
+						@click="searchOpen = true"
+					>
+						<Icon size="16"><Search16Regular /></Icon>
+					</FwbButton>
+					<FwbButton
+						size="sm"
+						square
+						color="alternative"
 						title="Agent settings"
 						aria-label="Agent settings"
 						@click="settingsOpen = true"
@@ -1001,6 +1048,15 @@ onMounted(async () => {
 		</header>
 
 		<SettingsPage v-model="settingsOpen" />
+
+		<SearchPanel
+			v-if="searchOpen"
+			:jobs="workspace.jobs"
+			:master="workspace.master"
+			@close="searchOpen = false"
+			@select-profile="openProfileFromSearch"
+			@select-note="openNoteFromSearch"
+		/>
 
 		<DialogHost />
 
@@ -1068,6 +1124,7 @@ onMounted(async () => {
 					</button>
 				</div>
 				<JobList
+					ref="jobListRef"
 					v-model="workspace.activeJobId"
 					:jobs="workspace.jobs"
 					:master="workspace.master"
@@ -1091,7 +1148,7 @@ onMounted(async () => {
 					class="pane-col min-w-0 lg:flex lg:min-h-0 lg:w-[var(--split,50%)] lg:shrink-0 lg:grow-0 lg:flex-col lg:overflow-hidden lg:pr-2"
 				>
 					<div class="no-print mb-2 flex items-center gap-2">
-						<FwbDropdown close-inside placement="bottom">
+						<FwbDropdown close-inside>
 							<template #trigger>
 								<button
 									type="button"
@@ -1183,9 +1240,9 @@ onMounted(async () => {
 						<CoverLetterForm :job="activeJob" :master="workspace.master" />
 					</div>
 					<div v-else-if="paneA === 'notes'" class="no-print lg:min-h-0 lg:overflow-y-auto">
-						<NotebookPanel v-model="workspace.master" />
+						<NotebookPanel v-model="workspace.master" :active-note-id="selectedNoteId" />
 					</div>
-					<JDViewer v-else class="no-print" :key="activeJob.id" :job="activeJob" />
+					<JDViewer v-else class="no-print" :key="activeJob.id" :job="activeJob" @attached="promptJobInfo" />
 				</div>
 
 				<!-- Draggable divider (desktop only; panes stack on mobile) -->
@@ -1211,7 +1268,7 @@ onMounted(async () => {
 
 				<div class="pane-col min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-hidden lg:pl-2">
 					<div class="no-print mb-2 flex items-center gap-2">
-						<FwbDropdown close-inside placement="bottom">
+						<FwbDropdown close-inside>
 							<template #trigger>
 								<button
 									type="button"
@@ -1298,9 +1355,9 @@ onMounted(async () => {
 						<CoverLetterForm :job="activeJob" :master="workspace.master" />
 					</div>
 					<div v-else-if="paneB === 'notes'" class="no-print lg:min-h-0 lg:overflow-y-auto">
-						<NotebookPanel v-model="workspace.master" />
+						<NotebookPanel v-model="workspace.master" :active-note-id="selectedNoteId" />
 					</div>
-					<JDViewer v-else class="no-print" :key="activeJob.id" :job="activeJob" />
+					<JDViewer v-else class="no-print" :key="activeJob.id" :job="activeJob" @attached="promptJobInfo" />
 				</div>
 			</div>
 		</main>

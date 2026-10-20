@@ -8,6 +8,10 @@ const props = defineProps<{
 	job: Job
 }>()
 
+const emit = defineEmits<{
+	(e: 'attached'): void
+}>()
+
 const blobUrl = ref<string | null>(null)
 const loading = ref(false)
 const busy = ref(false)
@@ -53,7 +57,10 @@ async function onPick(file: File | File[] | null): Promise<void> {
 		// load() clears the notice first, so report the result after it.
 		await load()
 		if (res.error) notice.value = res.error
-		else if (res.warning) notice.value = res.warning
+		else {
+			if (res.warning) notice.value = res.warning
+			emit('attached')
+		}
 	} catch (error) {
 		console.error('[jd] replace failed:', error)
 		notice.value = 'Could not read that PDF.'

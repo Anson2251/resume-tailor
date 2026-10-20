@@ -7,6 +7,8 @@ import {
 	conversationTitle,
 	conversationsFromThread,
 	deleteConversation,
+	isJdNotice,
+	JD_NOTICE_PREFIX,
 	pushMessage,
 } from './conversations'
 import { addMessage, blankThread } from './threads'
@@ -55,5 +57,18 @@ describe('sessions', () => {
 		const convo = { ...blankConversation(), updatedAt: 0 }
 		pushMessage(convo, { id: 'u1', role: 'user', text: 'hi', timestamp: 1 }, null)
 		expect(convo.updatedAt).toBeGreaterThan(0)
+	})
+
+	it('never titles a session after a JD system notice', () => {
+		const convo = blankConversation()
+		pushMessage(
+			convo,
+			{ id: 'n1', role: 'user', text: `${JD_NOTICE_PREFIX}The job description was replaced.`, timestamp: 1 },
+			null,
+		)
+		expect(isJdNotice(convo.thread.messages['n1'].text)).toBe(true)
+		expect(conversationTitle(convo)).toBe('New conversation')
+		pushMessage(convo, { id: 'u1', role: 'user', text: 'Tailor me for this role', timestamp: 2 })
+		expect(conversationTitle(convo)).toBe('Tailor me for this role')
 	})
 })

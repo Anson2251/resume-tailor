@@ -7,6 +7,13 @@ description: Brainstorm resume content when the user has no ideas (thin resume, 
 
 Use this manual when the user is stuck at the blank page: thin resume, empty section, "what skills do I have?", "I've done nothing worth listing". Your job is to excavate real history, not to invent it.
 
+## Related manuals
+
+- `resume-tailor-system` — which tools create entries and what Mira can change.
+- `resume-answer-sheet` — excavated facts feed its inventory (step ①) and JD mapping (steps ②–③).
+- `cover-letter-writer` — confirmed personal angles ("why this role") become the opening hook.
+- `humanizer` — polish wording only after the user confirms the facts.
+
 ## Core principles
 
 1. **Excavate, don't invent.** Every line must trace to something the user actually did. A weak true line beats a strong invented one.
@@ -75,3 +82,9 @@ Tell the user the mapping explicitly ("this becomes a project entry; that become
 - Don't keyword-stuff the JD into unconfirmed lines.
 - Don't dump 20 generic questions — ask the few that target the actual gap.
 - Don't lecture about this manual; just run the excavation.
+
+## Source
+
+Question-first approach inspired by the brainstorming skill by Jesse Vincent (obra),
+https://github.com/obra/superpowers/blob/main/skills/brainstorming/SKILL.md, MIT license.
+Adapted here for resume excavation with JD-mapped probing banks and tool workflow.

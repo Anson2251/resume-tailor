@@ -56,7 +56,7 @@ No accounts, no duplicated content — and your workspace stays local except for
 - **Per-job chat.** Each job has its own threaded conversations with Mira: send, stop, retry, regenerate any reply, edit-and-resend, and switch branches — the thread is saved with the job.
 - **Attach the JD once.** Drop the posting PDF into the JD pane; Mira reads the extracted text and grounds every suggestion in it. No JD attached → she says so and gives only generic help.
 - **She edits through tools, not guesses.** Bullet rewrites, title/summary, cover-letter body and fields, and visibility changes land as the same overrides you'd make by hand — with a confirm step before hiding a lot at once. Reads and coaching stay available on Master; tailoring writes refuse there and point you at a job.
-- **Guided by manuals.** Mira pulls in focused guidance on demand: cover-letter craft, the app's own mechanics, and brainstorming when your resume is thin.
+- **Guided by manuals.** Mira pulls in focused guidance on demand: cover-letter craft, the app's own mechanics, brainstorming when your resume is thin, the answer-sheet method for students/new grads, and humanizer prose polish that removes AI writing tells.
 - **Honest by design.** She asks for true facts before drafting, never invents employers, metrics, or skills, mirrors the posting's language, and flags JD requirements you don't yet meet. See [Fair use](#fair-use).
 - **Bring your own key.** Pick any provider/model you've enabled in Settings; keys live in the OS keychain on desktop (session memory on web) and never in your workspace file.
 
@@ -80,6 +80,11 @@ No accounts, no duplicated content — and your workspace stays local except for
 > 5. **Check your institution's GenAI policy first.** Many universities and employers restrict AI use in applications. If yours bans it, do not use Mira's agent features. Where AI use is allowed, use it fairly: Mira can advise and speed up tailoring, but it can also hallucinate — verify every suggestion against your real history, keep your own ideas central, and never let it write claims you can't personally vouch for. You own every line you submit.
 >
 > Mira is designed to ask for evidence rather than guess, and to flag gaps you don't yet meet — please don't work around that. This statement governs use of the app; the code itself remains under the MIT license, free to copy, modify, and distribute. Your data stays on your device — nothing is sent anywhere except to the AI provider you configure, when you use the agent.
+
+## Credits
+
+- **Humanizer skill** by [blader](https://github.com/blader/humanizer) ([SKILL.md](https://github.com/blader/humanizer/blob/main/SKILL.md)), MIT license. `src/agent/manuals/writing-skill.md` is adapted from it for Mira's tool workflow (bullets/summary/letter via `propose_bullet_rewrite`, `update_summary`, `update_cover_letter`); the 26 AI-writing patterns themselves are unchanged.
+- **Brainstorming skill** by Jesse Vincent ([obra/superpowers](https://github.com/obra/superpowers/blob/main/skills/brainstorming/SKILL.md)), MIT license. `src/agent/manuals/skill-brainstorm.md` takes its question-first approach (ask before drafting, excavate real history, never invent) and adapts it to resume excavation with JD-mapped probing banks.
 
 ## Run it
 
@@ -161,7 +166,7 @@ src/
     tools.ts              # job-scoped tools (read/resume, JD, rewrites, letter, visibility, manual)
     useAgentChat.ts       # streaming run loop bound to one job's thread
     manuals.ts            # manual registry (?raw) + preinjected name/description index
-    manuals/              # cover-letter.md, resume-tailor.md, skill-brainstorm.md
+    manuals/              # cover-letter.md, resume-tailor.md, skill-brainstorm.md, answer-sheet.md, writing-skill.md
     models.ts             # pi-ai provider catalog + per-model context budgets
     threads.ts            # wisp-style branched chat threads
     conversations.ts      # per-job conversation list

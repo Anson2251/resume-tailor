@@ -15,6 +15,8 @@ export interface JobMutations {
 	setVisibility: (section: string, ids: string[]) => void
 	setTitle: (title: string) => void
 	setSummary: (summary: string) => void
+	/** Ask the user to confirm a mass-hide (hiding > half a section). Resolves true when accepted. */
+	confirmHide: (hidden: number, total: number) => Promise<boolean>
 	saveNote: (note: { id?: string; title: string; body: string }) => MemoryNote | null
 	deleteNote: (id: string) => boolean
 	patchNote: (id: string, search: string, replace: string) => PatchResult
@@ -101,8 +103,9 @@ function fieldAllowed(itemId: string, field: string, master: MasterResume): { se
 /**
  * Job-scoped tools. Reads are grounded in the resolved preview + attached JD;
  * writes validate ids/fields first and return before/after diffs so the UI
- * preview/finetune loop stays visible. Destructive mass-hides refuse to mutate
- * and return `needsConfirm` for the UI confirm modal.
+ * preview/finetune loop stays visible. A mass-hide (hiding more than half a
+ * section) awaits the UI confirm dialog via `mutate.confirmHide` before
+ * mutating — the tool pauses mid-execution until the user answers.
  */
 export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutations): AgentTool[] {
 	/** Master items of one section that are hidden on this job (overrides applied). */
@@ -458,7 +461,7 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 		name: 'set_visibility',
 		label: 'Set visibility',
 		description:
-			'Set which item ids are shown for one resume section. Get current ids from read_resume. Hiding more than half needs user confirmation.',
+			'Set which item ids are shown for one resume section. Get current ids from read_resume. Hiding more than half pops a confirmation dialog and waits for the user.',
 		parameters: Type.Object({ section: Type.String(), ids: Type.Array(Type.String()) }),
 		execute: async (_id, params) => {
 			const p = params as { section: string; ids: string[] }
@@ -477,15 +480,21 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 				return err(`These ids do not belong to section "${p.section}": ${wrongSection.join(', ')}.`)
 			}
 			if (shown.length > 0 && p.ids.length < shown.length / 2) {
-				return {
-					content: [
-						{
-							type: 'text',
-							text: `Refused: hiding ${shown.length - p.ids.length} of ${shown.length} items needs user confirmation.`,
-						},
-					],
-					details: { needsConfirm: true, section: p.section, ids: p.ids },
+				const hidden = shown.length - p.ids.length
+				const confirmed = await mutate.confirmHide(hidden, shown.length)
+				if (!confirmed) {
+					return ok(`Cancelled: hiding ${hidden} of ${shown.length} items was declined — nothing changed.`, {
+						cancelled: true,
+						section: p.section,
+					})
 				}
+				const removed = shown.filter((id) => !p.ids.includes(id))
+				const added = p.ids.filter((id) => !shown.includes(id))
+				mutate.setVisibility(p.section, p.ids)
+				return ok(
+					`Visibility updated for ${p.section} (confirmed): ${p.ids.length} shown (+${added.length}/-${removed.length}).`,
+					{ section: p.section, added, removed, confirmed: true },
+				)
 			}
 			const removed = shown.filter((id) => !p.ids.includes(id))
 			const added = p.ids.filter((id) => !shown.includes(id))
@@ -502,7 +511,7 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 		name: 'read_manual',
 		label: 'Read manual',
 		description:
-			'Read one Mira manual by exact name for its full guidance. Check dynamically when the trigger matches: app-behavior questions, cover-letter drafting, or brainstorming with no ideas. Names and triggers are listed in the system prompt.',
+			'Read one Mira manual by exact name for its full guidance. Check dynamically when the trigger matches: app-behavior questions, cover-letter drafting, brainstorming with no ideas, student-style pitfalls, or prose that sounds AI-generated. Names and triggers are listed in the system prompt.',
 		parameters: Type.Object({ name: Type.String() }),
 		execute: async (_id, params) => {
 			const p = params as { name: string }

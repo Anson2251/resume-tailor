@@ -2,6 +2,7 @@ import answerSheetRaw from './manuals/answer-sheet.md?raw'
 import coverLetterRaw from './manuals/cover-letter.md?raw'
 import resumeTailorRaw from './manuals/resume-tailor.md?raw'
 import skillBrainstormRaw from './manuals/skill-brainstorm.md?raw'
+import writingSkillRaw from './manuals/writing-skill.md?raw'
 
 export interface Manual {
 	name: string
@@ -61,6 +62,7 @@ export const MANUALS: Manual[] = [
 	toManual(resumeTailorRaw),
 	toManual(skillBrainstormRaw),
 	toManual(answerSheetRaw),
+	toManual(writingSkillRaw),
 ]
 
 /**
