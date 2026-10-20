@@ -34,7 +34,7 @@ import {
 } from '../agent/conversations'
 import { selectSibling } from '../agent/panes'
 import { patchNoteInList } from '../agent/tools'
-import { useAgentChat } from '../agent/useAgentChat'
+import { callWindowInputTokens, useAgentChat } from '../agent/useAgentChat'
 import { confirmDialog } from '../data/dialogs'
 import AutoScrollWrapper from './AutoScrollWrapper.vue'
 import StreamMarkdown from './StreamMarkdown.vue'
@@ -55,20 +55,18 @@ const input = ref('')
 const scroller = ref<InstanceType<typeof AutoScrollWrapper> | null>(null)
 
 /**
- * Forced scroll deferred past Vue's async render. Callers mutate the thread
- * (or switch conversations) but the DOM only grows on a later microtask, so
+ * Forced scroll deferred 0.2s past the call. Callers mutate the thread (or
+ * switch conversations) but the DOM only grows on a later render, so
  * scrolling synchronously targets the old content height — and the premature
  * programmatic scroll's own late `scroll` event can then flip the wrapper's
  * `wasAtBottom` to false, cancelling its ResizeObserver follow-up and leaving
- * the view stuck above the new bubbles. rAF runs after the render flush,
- * before paint, when scrollHeight is final.
+ * the view stuck above the new bubbles. 200ms lands safely after the render
+ * flush, when scrollHeight is final.
  */
 function scrollToBottomAfterRender(): void {
-	const go = (): void => {
+	setTimeout(() => {
 		scroller.value?.scrollToBottom(true)
-	}
-	if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(go)
-	else go()
+	}, 200)
 }
 
 const { settings } = useAgentSettings()
@@ -256,11 +254,15 @@ const chat = useAgentChat(
 )
 
 // --- Context window usage: API-reported tokens, transcript estimate fallback ---
-// lastUsage.input is the previous request's full accounting (system prompt +
-// history + tool results), i.e. the window high-water mark. Before the first
-// response there is no reported number, so estimate from the live transcript.
+// The API reports per-call usage and `input` excludes cached tokens, so the
+// window footprint of the last call is its full input side
+// (input + cacheRead + cacheWrite). Before the first response there is no
+// reported number, so estimate from the live transcript.
 const contextWindowTokens = computed(() => resolveModel(settings.provider, settings.modelId)?.contextWindow ?? 0)
-const reportedInputTokens = computed(() => chat.lastUsage.value?.input ?? null)
+const reportedInputTokens = computed(() => {
+	const u = chat.lastUsage.value
+	return u ? callWindowInputTokens(u) : null
+})
 const shownInputTokens = computed(() => reportedInputTokens.value ?? chat.estimatedInputTokens.value)
 const usageExact = computed(() => reportedInputTokens.value !== null)
 const usageFraction = computed(() =>
@@ -289,9 +291,10 @@ const usageTitle = computed(() => {
 	const fmt = (n: number): string => Math.round(n).toLocaleString('en-US')
 	const u = chat.lastUsage.value
 	if (u) {
+		const windowInput = callWindowInputTokens(u)
 		const cached = u.cacheRead + u.cacheWrite
 		const window = contextWindowTokens.value > 0 ? ` of ${fmt(contextWindowTokens.value)}` : ''
-		return `Context window (last API response): ${fmt(u.input)} input · ${fmt(u.output)} output · ${fmt(cached)} cached${window} (${Math.round(usageFraction.value * 100)}%)`
+		return `Context window (last API response): ${fmt(windowInput)} input · ${fmt(u.output)} output · ${fmt(cached)} cached${window} (${Math.round(usageFraction.value * 100)}%)`
 	}
 	return `Context window (estimated from transcript): ≈${fmt(shownInputTokens.value)} input tokens — exact numbers appear after the next response.`
 })

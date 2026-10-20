@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { contentText, type Message } from '@earendil-works/pi-ai'
 import { Agent, type AgentMessage, type ThinkingLevel } from '@earendil-works/pi-agent-core'
 import type { Job, MasterResume } from '../data/types'
@@ -61,11 +61,15 @@ export function runStartId(thread: ChatThread, id: string): string {
 
 /**
  * Provider-reported token usage for one assistant turn, taken from the API
- * response (`message_end`). The run's last turn carries the full-request
- * accounting (system prompt + history + tool results) — earlier turns are
- * overwritten by later ones, so this is the conversation's window high-water
- * mark. Null until the first response lands (the panel falls back to a
- * transcript estimate) and whenever the active branch changes.
+ * response (`message_end`). Each turn is one API call, so these numbers are
+ * per-call, not cumulative — and `input` counts only *uncached* input tokens
+ * for that call (the SDK normalizes every provider as
+ * `input = prompt - cacheRead - cacheWrite`, and prompt-cache breakpoints
+ * are set automatically, so most of a long conversation lands in `cacheRead`).
+ * Use `callWindowInputTokens` for the context-window footprint; `lastUsage`
+ * itself stays the raw per-call report. Null until the first response lands
+ * (the panel falls back to a transcript estimate) and whenever the active
+ * branch changes.
  */
 export interface TurnUsage {
 	input: number
@@ -73,6 +77,15 @@ export interface TurnUsage {
 	cacheRead: number
 	cacheWrite: number
 	totalTokens: number
+}
+
+/**
+ * Full input-side footprint of one API call — the tokens that call occupied
+ * in the context window. Metering `input` alone collapses once caching kicks
+ * in, because cached tokens are reported separately in `cacheRead`/`cacheWrite`.
+ */
+export function callWindowInputTokens(usage: TurnUsage): number {
+	return usage.input + usage.cacheRead + usage.cacheWrite
 }
 
 const TOOL_ARGS_DISPLAY_CHARS = 16000
@@ -391,12 +404,60 @@ export function useAgentChat(
 	const error = ref<string | null>(null)
 	const lastUsage = ref<TurnUsage | null>(null)
 	/**
-	 * True while an assistant turn is actively streaming (between its
-	 * message_start and message_end). The panel shows the typing dots when
-	 * `sending` but not streaming — before the first token and in the gap
-	 * after tool results come back, while the follow-up turn is pending.
+	 * True while an assistant turn is actively streaming content — set on the
+	 * first update carrying text, reasoning, or tool calls, cleared at
+	 * message_end. Deliberately NOT set on message_start: thinking models open
+	 * the stream long before the first token arrives. The panel shows the
+	 * typing dots when `sending` but no turn is streaming content — before the
+	 * first token and in the gap after tool results come back, while the
+	 * follow-up turn is pending.
 	 */
 	const assistantStreaming = ref(false)
+
+	/**
+	 * LLM output hits the panel through one reactive write per streamed chunk,
+	 * and every write re-renders markdown — far too often for long replies.
+	 * Within each interval only the latest cumulative partial is kept and the
+	 * turn is written once, so the UI updates at most ~10x/sec; turn end,
+	 * stop, and run end flush synchronously so nothing is lost or delayed.
+	 */
+	const TEXT_FLUSH_MS = 100
+	let displayFlushTimer: ReturnType<typeof setTimeout> | null = null
+	let pendingText: { turnId: string; text: string } | null = null
+	let pendingReasoning: { turnId: string; reasoning: string } | null = null
+
+	function flushPendingDisplay(): void {
+		if (displayFlushTimer !== null) {
+			clearTimeout(displayFlushTimer)
+			displayFlushTimer = null
+		}
+		if (pendingText) {
+			const node = convo.value.thread.messages[pendingText.turnId]
+			if (node && node.role === 'assistant' && pendingText.text) node.text = pendingText.text
+			pendingText = null
+		}
+		if (pendingReasoning) {
+			const node = convo.value.thread.messages[pendingReasoning.turnId]
+			if (node && node.role === 'assistant' && pendingReasoning.reasoning.trim())
+				node.reasoning = truncateDisplay(pendingReasoning.reasoning, REASONING_DISPLAY_CHARS)
+			pendingReasoning = null
+		}
+	}
+
+	function scheduleDisplayFlush(): void {
+		if (displayFlushTimer !== null) return
+		displayFlushTimer = setTimeout(() => {
+			displayFlushTimer = null
+			flushPendingDisplay()
+		}, TEXT_FLUSH_MS)
+	}
+
+	if (getCurrentScope()) {
+		onScopeDispose(() => {
+			if (displayFlushTimer !== null) clearTimeout(displayFlushTimer)
+			displayFlushTimer = null
+		})
+	}
 
 	const basePrompt = computed(() => resolveSystemPrompt(opts.systemPrompt?.trim() || loadAgentSettings().systemPrompt))
 	// History budget comes from the pi-ai SDK's per-model context window
@@ -584,8 +645,10 @@ export function useAgentChat(
 			// Chain a fresh node past a turn that already has content; reuse
 			// the eagerly created first draft while it is still empty.
 			// (Also fires for the echoed user message / tool results.)
+			// NOTE: assistantStreaming stays false here on purpose — the stream
+			// opening is not content. The flag flips on the first update that
+			// carries text, reasoning, or tool calls (see below).
 			if (role !== 'assistant' || !draftId.value) return
-			assistantStreaming.value = true
 			const turn = currentTurn()
 			if (!turn) {
 				runTurnId = draftId.value
@@ -618,18 +681,33 @@ export function useAgentChat(
 						totalTokens: num(raw?.totalTokens),
 					}
 				}
+				// A finished turn shows its full text immediately — never leave
+				// the last interval's worth of output behind the timer.
+				flushPendingDisplay()
 			}
 			const turn = currentTurn()
 			if (!turn) return
-			// Partials of one turn are cumulative, so REPLACE the turn fields.
-			// Empty updates never wipe: error turns arrive with empty content.
+			// Partials of one turn are cumulative: the latest one wins. Queue
+			// display writes so rapid chunks collapse into one interval flush
+			// instead of one markdown re-render per chunk.
+			const turnId = runTurnId ?? draftId.value ?? ''
 			const text = agentText(event.message)
-			if (text) turn.text = text
+			if (text) {
+				pendingText = { turnId, text }
+				scheduleDisplayFlush()
+			}
 			const reasoning = agentReasoning(event.message)
-			if (reasoning.trim()) turn.reasoning = truncateDisplay(reasoning, REASONING_DISPLAY_CHARS)
+			if (reasoning.trim()) {
+				pendingReasoning = { turnId, reasoning }
+				scheduleDisplayFlush()
+			}
 			// Tool calls draft before they execute: surface a Preparing card
 			// from the streamed partials so argument drafting never looks stalled.
 			syncDraftingCalls(turn.toolCalls ?? (turn.toolCalls = []), draftingPartials(event.message))
+			if (event.type === 'message_update' && (text || reasoning.trim() || (turn.toolCalls?.length ?? 0) > 0)) {
+				// First actual content token — not the stream opening.
+				assistantStreaming.value = true
+			}
 		} else if (event.type === 'agent_end') {
 			const id = draftId.value
 			// Surface the provider's own error (any backend) instead of
@@ -644,6 +722,8 @@ export function useAgentChat(
 			// as does a turn that ran tools — its cards stay visible.
 			// Earlier turns always have content (a new node only chains past
 			// a non-empty one), so only the last turn can be dropped.
+			// Flush first: the drop check must see the turn's final text.
+			flushPendingDisplay()
 			const lastId = runTurnId ?? id
 			const last = lastId ? thread.messages[lastId] : undefined
 			if (
@@ -698,6 +778,8 @@ export function useAgentChat(
 		try {
 			await agent.prompt(toLlmText(text) as unknown as AgentMessage)
 		} catch (e) {
+			// Flush first so already-streamed partials stay visible.
+			flushPendingDisplay()
 			const message = `Request failed: ${e instanceof Error ? e.message : String(e)}`
 			const draft = thread.messages[assistantId]
 			// Keep already-streamed partial text; only a still-empty draft
@@ -787,6 +869,8 @@ export function useAgentChat(
 		try {
 			await agent.prompt(toLlmText(userText) as unknown as AgentMessage)
 		} catch (e) {
+			// Flush first so already-streamed partials stay visible.
+			flushPendingDisplay()
 			const message = `Request failed: ${e instanceof Error ? e.message : String(e)}`
 			const draft = thread.messages[assistantId]
 			if (draft && !draft.text.trim()) draft.text = message
@@ -800,7 +884,11 @@ export function useAgentChat(
 
 	function stop(): void {
 		agent.abort()
+		// Show everything streamed so far instead of leaving the last
+		// interval's output behind the timer.
+		flushPendingDisplay()
 		sending.value = false
+		assistantStreaming.value = false
 	}
 
 	return {

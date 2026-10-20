@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick, reactive } from 'vue'
 import { blankConversation } from './conversations'
 import { setApiKey } from './keyring'
@@ -6,8 +6,7 @@ import { DEFAULT_MODEL } from './models'
 import { blankResume } from '../data/resume'
 import { blankJob } from '../data/workspace'
 import type { JobMutations, PatchResult } from './tools'
-import { useAgentChat } from './useAgentChat'
-import { jdChangeNotice, jdFingerprint } from './useAgentChat'
+import { callWindowInputTokens, jdChangeNotice, jdFingerprint, useAgentChat } from './useAgentChat'
 import { activeConversation } from './conversations'
 import { toolArgsJson, toolResultJson } from './threads'
 import type { Job } from '../data/types'
@@ -221,6 +220,29 @@ it('records provider-reported usage and resets it on conversation switch', async
 	job.activeConversationId = fresh.id
 	await nextTick()
 	expect(chat.lastUsage.value).toBe(null)
+})
+
+describe('callWindowInputTokens', () => {
+	const usage = (over: Record<string, number>) => ({
+		input: 0,
+		output: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: 0,
+		...over,
+	})
+
+	it('returns input when nothing is cached', () => {
+		expect(callWindowInputTokens(usage({ input: 1200 }))).toBe(1200)
+	})
+
+	it('adds cached tokens: input alone understates the window once caching kicks in', () => {
+		expect(callWindowInputTokens(usage({ input: 150, cacheRead: 9000, cacheWrite: 800 }))).toBe(9950)
+	})
+
+	it('is zero for an empty report', () => {
+		expect(callWindowInputTokens(usage({}))).toBe(0)
+	})
 })
 
 it('shows a preparing card while the model drafts the tool call', async () => {
@@ -447,6 +469,137 @@ it('signals waiting (not streaming) while the post-tool follow-up is pending', a
 	expect(chat.error.value).toBe(null)
 	expect(chat.sending.value).toBe(false)
 	expect(chat.assistantStreaming.value).toBe(false)
+})
+
+it('keeps the waiting dots until the first content token, not the stream open', async () => {
+	// Thinking models open the stream (message_start) long before the first
+	// token arrives. assistantStreaming must stay false at connection time and
+	// flip only when content arrives, so the typing dots survive TTFT.
+	let controller!: ReadableStreamDefaultController<Uint8Array>
+	const stream = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) })
+	requests.length = 0
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: string, init: RequestInit) => {
+			requests.push({ url, init })
+			return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+		}),
+	)
+	await setApiKey('anthropic', 'sk-test-key')
+	const master = blankResume()
+	const job = blankJob('Test job', master)
+	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
+	const chat = useAgentChat(job, master, testMutate(seen), DEFAULT_MODEL, {
+		systemPrompt: 'Test system prompt.',
+	})
+	const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+	const enc = (s: string): Uint8Array => new TextEncoder().encode(s + '\n\n')
+
+	const sending = chat.send('Think hard.')
+	// Connection established: stream head only, no content yet.
+	controller.enqueue(
+		enc(
+			'event: message_start\n' +
+				'data: {"type":"message_start","message":{"id":"msg_w","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}',
+		),
+	)
+	controller.enqueue(
+		enc(
+			'event: content_block_start\n' +
+				'data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}',
+		),
+	)
+	for (let i = 0; i < 30 && !chat.sending.value; i++) await tick()
+	expect(chat.sending.value).toBe(true)
+	for (let i = 0; i < 30; i++) await tick()
+	expect(chat.assistantStreaming.value).toBe(false)
+	// First thinking token arrives: content is flowing.
+	controller.enqueue(
+		enc(
+			'event: content_block_delta\n' +
+				'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}',
+		),
+	)
+	await vi.waitFor(() => expect(chat.assistantStreaming.value).toBe(true))
+	// Finish the turn so send() resolves.
+	controller.enqueue(enc('event: content_block_stop\ndata: {"type":"content_block_stop","index":0}'))
+	controller.enqueue(
+		enc(
+			'event: message_delta\n' +
+				'data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":2}}',
+		),
+	)
+	controller.enqueue(enc('event: message_stop\ndata: {"type":"message_stop"}'))
+	controller.close()
+	await sending
+	expect(chat.error.value).toBe(null)
+	expect(chat.assistantStreaming.value).toBe(false)
+})
+
+it('debounces text display writes and flushes the full text on turn end', async () => {
+	// Rapid chunks queue behind one interval timer instead of rewriting the
+	// reactive turn per chunk; the finished turn still lands complete.
+	let controller!: ReadableStreamDefaultController<Uint8Array>
+	const stream = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) })
+	requests.length = 0
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: string, init: RequestInit) => {
+			requests.push({ url, init })
+			return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+		}),
+	)
+	await setApiKey('anthropic', 'sk-test-key')
+	const master = blankResume()
+	const job = blankJob('Test job', master)
+	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
+	const chat = useAgentChat(job, master, testMutate(seen), DEFAULT_MODEL, {
+		systemPrompt: 'Test system prompt.',
+	})
+	const enc = (s: string): Uint8Array => new TextEncoder().encode(s + '\n\n')
+	const lastAssistantText = (): string | undefined => {
+		const all = Object.values(activeConversation(job.conversations, job.activeConversationId).thread.messages).filter(
+			(m) => m.role === 'assistant',
+		)
+		return all[all.length - 1]?.text
+	}
+
+	const sending = chat.send('Hi.')
+	controller.enqueue(
+		enc(
+			'event: message_start\n' +
+				'data: {"type":"message_start","message":{"id":"msg_d","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}',
+		),
+	)
+	controller.enqueue(
+		enc(
+			'event: content_block_start\n' +
+				'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
+		),
+	)
+	controller.enqueue(
+		enc(
+			'event: content_block_delta\n' +
+				'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hello, "}}',
+		),
+	)
+	// The chunk was processed (streaming flagged) but the reactive turn is
+	// untouched until the interval flush or turn end.
+	await vi.waitFor(() => expect(chat.assistantStreaming.value).toBe(true))
+	expect(lastAssistantText()).toBe('')
+	// Turn end flushes synchronously — no timer wait needed.
+	controller.enqueue(enc('event: content_block_stop\ndata: {"type":"content_block_stop","index":0}'))
+	controller.enqueue(
+		enc(
+			'event: message_delta\n' +
+				'data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":2}}',
+		),
+	)
+	controller.enqueue(enc('event: message_stop\ndata: {"type":"message_stop"}'))
+	controller.close()
+	await sending
+	expect(chat.error.value).toBe(null)
+	expect(lastAssistantText()).toBe('Hello, ')
 })
 
 /** One assistant turn: thinking chunks, then text, then a tool call. */
