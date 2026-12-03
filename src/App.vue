@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Icon } from '@vicons/utils'
 import {
 	ArrowDownload16Regular,
@@ -33,8 +33,26 @@ import { confirmDialog, notifyDialog, promptDialog } from './data/dialogs'
 import { hydrateAgentSettings, useAgentSettings, useAgentSettingsMutable } from './agent/agentSettings'
 import { hydrateProviderSettings, loadProviderSettings } from './agent/providerSettings'
 import { ACCENTS, normalizePaperSize, templateFont } from './data/options'
-import { SECTION_FACTORY, appendMasterItem, blankCustomItem, isSectionKey, uid } from './data/resume'
-import { blankJob, blankWorkspace, buildPreview, cloneJob, migrate, sampleWorkspace } from './data/workspace'
+import { buildPreview, migrate } from './data/workspace'
+import {
+	addItem,
+	clearWorkspace,
+	createJob as createJobInStore,
+	createSection as createSectionInStore,
+	duplicateJob as duplicateJobInStore,
+	loadSampleWorkspace,
+	markWorkspaceLoaded,
+	onUndoExpired,
+	persistWorkspaceNow,
+	removeItem,
+	removeJobNow,
+	removeSectionNow,
+	resetOverrides,
+	restoreWorkspace,
+	undoRemove,
+	updateJob as updateJobInStore,
+	useWorkspace,
+} from './data/useWorkspace'
 import { resolvePaneViews, selectPaneView, syncPreviewTabs, type PaneView, type PreviewTab } from './agent/panes'
 import { attachJdPdf, copyJdPdf, loadJdPdf, pruneJdPdfs, referencedJdPdfs } from './agent/jd'
 import { isElectron, exportPdfFile, notifyRendererReady, openExternalUrl, revealInFolder } from './data/persistence'
@@ -51,9 +69,9 @@ import { useTheme } from './theme/useTheme'
 import { FAIR_USE_BODY, FAIR_USE_TITLE } from './data/fairUse'
 import { migrateWebLegacy } from './data/store/migrate'
 import { buildExportZip, parseImportBytes } from './data/transfer'
-import type { ContentItem, Job, Profile } from './data/types'
+import type { Job } from './data/types'
 
-const workspace = reactive(blankWorkspace())
+const { workspace, activeJob, activeProfile, undoSnapshot } = useWorkspace()
 const loaded = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const settingsOpen = ref(false)
@@ -95,11 +113,6 @@ const agentKey = computed(() => [agentSettings.provider, agentSettings.modelId, 
 const { theme, isDark, toggleTheme, initTheme } = useTheme()
 
 const GITHUB_URL = 'https://github.com/Anson2251/resume-tailor'
-
-const activeJob = computed(() => workspace.jobs.find((j) => j.id === workspace.activeJobId) || workspace.jobs[0])
-
-// Alias: form/preview components consume the Job as a Profile (Job extends Profile).
-const activeProfile = computed(() => activeJob.value)
 
 // Dual panes: each hosts Resume | Preview | Cover letter | Agent | JD PDF (Resume form in one pane only).
 const paneA = ref<PaneView>('form')
@@ -311,31 +324,6 @@ const sections = computed({
 	},
 })
 
-async function persistWorkspaceNow(): Promise<void> {
-	if (!loaded.value) return
-	// jobs is the source of truth; mirror into legacy profiles so old
-	// readers stay compatible.
-	workspace.profiles.splice(0, workspace.profiles.length, ...workspace.jobs)
-	workspace.activeProfileId = workspace.activeJobId
-	try {
-		await getStore().setDoc('workspace', JSON.parse(JSON.stringify(workspace)))
-	} catch {
-		/* store write failed — ignore, next save will retry */
-	}
-}
-
-// One debounced funnel for workspace writes on both platforms, so token
-// streaming into a chat draft coalesces instead of hammering the store.
-let persistTimer: ReturnType<typeof setTimeout> | null = null
-function schedulePersist(): void {
-	if (!loaded.value) return
-	if (persistTimer !== null) clearTimeout(persistTimer)
-	persistTimer = setTimeout(() => {
-		persistTimer = null
-		void persistWorkspaceNow()
-	}, 300)
-}
-
 async function restore(): Promise<void> {
 	const store = getStore()
 	let workspaceRaw: unknown | null = null
@@ -385,10 +373,10 @@ async function restore(): Promise<void> {
 	setFairUseAcknowledged(settings.fairUseAcknowledged)
 	initTheme(settings.theme)
 	try {
-		const restored = workspaceRaw ? migrate(workspaceRaw) : null
-		Object.assign(workspace, restored ?? sampleWorkspace())
-	} catch {
-		Object.assign(workspace, sampleWorkspace())
+		restoreWorkspace(workspaceRaw)
+	} catch (error) {
+		console.error('[workspace] restore failed, using the sample workspace:', error)
+		restoreWorkspace(null)
 	}
 }
 
@@ -400,7 +388,7 @@ function loadSample(): void {
 		danger: true,
 	}).then((ok) => {
 		if (!ok) return
-		Object.assign(workspace, sampleWorkspace())
+		loadSampleWorkspace()
 	})
 }
 
@@ -412,7 +400,7 @@ function clearAll(): void {
 		danger: true,
 	}).then((ok) => {
 		if (!ok) return
-		Object.assign(workspace, blankWorkspace())
+		clearWorkspace()
 		void pruneJdPdfs(new Set())
 	})
 }
@@ -420,26 +408,7 @@ function clearAll(): void {
 // --- Jobs ---
 
 function createJob(payload: { company: string; role: string; file: File | null }) {
-	const name = payload.role || payload.company || `Job ${workspace.jobs.length}`
-	// A new job starts with all master content shown, and the current
-	// title/summary/template/accent/paper/sections as its starting point.
-	const job = blankJob(name, workspace.master, {
-		template: template.value,
-		accent: accent.value,
-		font: activeProfile.value.font,
-		columns: columns.value,
-		density: density.value,
-		paperSize: paperSize.value,
-		title: activeProfile.value.title,
-		summary: activeProfile.value.summary,
-		sections: JSON.parse(JSON.stringify(activeProfile.value.sections ?? [])),
-		company: payload.company,
-		jobTitleTarget: payload.role,
-	})
-	workspace.jobs.push(job)
-	workspace.profiles.push(job)
-	workspace.activeJobId = job.id
-	workspace.activeProfileId = job.id
+	const job = createJobInStore({ company: payload.company, role: payload.role })
 	if (payload.file) {
 		void attachJdPdf(job, payload.file).then((res) => {
 			if (res.error) void notifyDialog({ title: 'Could not attach JD', body: res.error })
@@ -449,15 +418,13 @@ function createJob(payload: { company: string; role: string; file: File | null }
 }
 
 function duplicateJob(id: string) {
-	const source = workspace.jobs.find((j) => j.id === id) || activeJob.value
-	const copy = cloneJob(source)
-	workspace.jobs.push(copy)
-	workspace.profiles.push(copy)
-	workspace.activeJobId = copy.id
-	workspace.activeProfileId = copy.id
+	const created = duplicateJobInStore(id)
+	if (!created) return
+	const { copy, sourceId } = created
+	const source = workspace.jobs.find((j) => j.id === sourceId)
 	// The clone shares the source's pdfRefId — give it its own blob copy so
 	// the two jobs own their bytes independently.
-	const refId = source.jdSource?.pdfRefId
+	const refId = source?.jdSource?.pdfRefId
 	if (refId) {
 		void copyJdPdf(copy.id, refId).then((next) => {
 			if (copy.jdSource) {
@@ -472,16 +439,7 @@ function duplicateJob(id: string) {
 }
 
 function updateJob(payload: { id: string; name: string; company: string; role: string }): void {
-	const job = workspace.jobs.find((j) => j.id === payload.id)
-	if (!job) return
-	// Master carries shared content only — no company/role to edit.
-	if (job.kind === 'master') {
-		if (payload.name) job.name = payload.name
-		return
-	}
-	if (payload.name) job.name = payload.name
-	job.company = payload.company
-	job.jobTitleTarget = payload.role
+	updateJobInStore(payload)
 }
 
 /** After a JD attach/replace, open the Edit-job dialog so company/role stay with the posting. */
@@ -491,13 +449,6 @@ function promptJobInfo(): void {
 	if (!job || job.kind === 'master') return
 	jobListRef.value?.openEdit(job)
 }
-
-interface UndoSnapshot {
-	jobs: Job[]
-	activeJobId: string
-}
-const undoSnapshot = ref<UndoSnapshot | null>(null)
-let undoTimer: ReturnType<typeof setTimeout> | null = null
 
 function removeJob(id: string): void {
 	const index = workspace.jobs.findIndex((j) => j.id === id)
@@ -514,84 +465,7 @@ function removeJob(id: string): void {
 	})
 }
 
-function removeJobNow(index: number, id: string): void {
-	undoSnapshot.value = {
-		jobs: JSON.parse(JSON.stringify(workspace.jobs)),
-		activeJobId: workspace.activeJobId,
-	}
-	if (undoTimer !== null) clearTimeout(undoTimer)
-	undoTimer = setTimeout(() => {
-		undoSnapshot.value = null
-		// Undo expired: the removed job can't come back, so its JD bytes are
-		// safe to prune when no live job references them.
-		void pruneJdPdfs(referencedJdPdfs(workspace.jobs))
-	}, 5000)
-	workspace.jobs.splice(index, 1)
-	workspace.profiles.splice(
-		workspace.profiles.findIndex((p) => p.id === id),
-		1,
-	)
-	if (workspace.activeJobId === id) {
-		workspace.activeJobId = workspace.jobs[0].id
-		workspace.activeProfileId = workspace.jobs[0].id
-	}
-}
-
-function undoRemove(): void {
-	if (!undoSnapshot.value) return
-	const snap = undoSnapshot.value
-	undoSnapshot.value = null
-	if (undoTimer !== null) {
-		clearTimeout(undoTimer)
-		undoTimer = null
-	}
-	workspace.jobs.splice(0, workspace.jobs.length, ...snap.jobs)
-	workspace.profiles.splice(0, workspace.profiles.length, ...snap.jobs)
-	workspace.activeJobId = snap.activeJobId
-	workspace.activeProfileId = snap.activeJobId
-}
-
 // --- Master items ---
-
-function findItemList(key: string): ContentItem[] | undefined {
-	if (isSectionKey(key)) return workspace.master[key]
-	return workspace.master.customSections.find((s) => s.id === key)?.items
-}
-
-function viewOrderFor(profile: Profile, key: string): string[] | undefined {
-	if (isSectionKey(key)) return profile.view[key]
-	return profile.view.custom?.[key]
-}
-
-function addItem({ key }: { key: string }): void {
-	if (isSectionKey(key)) {
-		const item = SECTION_FACTORY[key]()
-		appendMasterItem(workspace.master, key, item)
-		// Show the new item on the active profile, at the end of the section.
-		activeProfile.value.view[key].push(item.id)
-		return
-	}
-	const section = workspace.master.customSections.find((s) => s.id === key)
-	if (!section) return
-	const item = blankCustomItem()
-	section.items.push(item)
-	// Show the new item on the active profile, at the end of the section.
-	const custom = (activeProfile.value.view.custom ??= {})
-	;(custom[key] ??= []).push(item.id)
-}
-
-function removeItem({ key, id }: { key: string; id: string }): void {
-	const list = findItemList(key)
-	const index = list?.findIndex((item) => item.id === id) ?? -1
-	if (index !== -1) list?.splice(index, 1)
-	// Remove references from every job so no dangling ids are saved.
-	for (const profile of workspace.jobs) {
-		const order = viewOrderFor(profile, key)
-		const i = order?.indexOf(id) ?? -1
-		if (i !== -1) order?.splice(i, 1)
-		if (profile.overrides) delete profile.overrides[id]
-	}
-}
 
 // --- User-created sections ---
 
@@ -604,14 +478,7 @@ function createSection(): void {
 		confirmLabel: 'Create',
 	}).then((title) => {
 		if (!title) return
-		const section = { id: uid(), title, items: [blankCustomItem()] }
-		workspace.master.customSections.push(section)
-		// Every job gets the new section (shown, at the end) under its name.
-		for (const profile of workspace.jobs) {
-			profile.sections.push({ id: section.id, title, visible: true, direction: 'col' as const })
-			const custom = (profile.view.custom ??= {})
-			custom[section.id] = section.items.map((item) => item.id)
-		}
+		createSectionInStore(title)
 	})
 }
 
@@ -631,16 +498,6 @@ function removeSection(id: string): void {
 	})
 }
 
-function removeSectionNow(index: number, id: string, itemIds: Set<string>): void {
-	workspace.master.customSections.splice(index, 1)
-	// Remove references from every job so no dangling ids are saved.
-	for (const profile of workspace.jobs) {
-		profile.sections = (profile.sections || []).filter((s) => s.id !== id)
-		if (profile.view.custom) delete profile.view.custom[id]
-		if (profile.overrides) for (const itemId of itemIds) delete profile.overrides[itemId]
-	}
-}
-
 const overrideCount = computed(() => (isMaster.value ? 0 : Object.keys(activeProfile.value?.overrides || {}).length))
 
 function clearOverrides(): void {
@@ -652,7 +509,7 @@ function clearOverrides(): void {
 		danger: true,
 	}).then((ok) => {
 		if (!ok) return
-		activeProfile.value.overrides = {}
+		resetOverrides()
 	})
 }
 
@@ -879,21 +736,11 @@ async function exportPdfNative(
 	}
 }
 
-watch(workspace, schedulePersist, { deep: true })
-
 // Settings (theme + agent + provider singletons) share one debounced flush
 // into the merged settings doc.
 const { settings: mutableAgentSettings } = useAgentSettingsMutable()
 const providerSettingsState = loadProviderSettings()
 watch([theme, mutableAgentSettings, providerSettingsState], scheduleSettingsPersist, { deep: true })
-
-// Keep the legacy profile pointer aligned when the rail switches jobs.
-watch(
-	() => workspace.activeJobId,
-	(id) => {
-		workspace.activeProfileId = id
-	},
-)
 
 onMounted(async () => {
 	restoreLayoutPrefs()
@@ -906,7 +753,13 @@ onMounted(async () => {
 		await restore()
 	} finally {
 		loaded.value = true
+		markWorkspaceLoaded()
 	}
+	// Undo expired: the removed job can't come back, so its JD bytes are safe
+	// to prune when no live job references them.
+	onUndoExpired(() => {
+		void pruneJdPdfs(referencedJdPdfs(workspace.jobs))
+	})
 	// Write back after migration from an older save.
 	void persistWorkspaceNow()
 	void persistSettingsNow()
