@@ -34,6 +34,7 @@ import {
 } from '../agent/conversations'
 import { selectSibling } from '../agent/panes'
 import { patchNoteInList } from '../agent/tools'
+import { jdSourceLabel } from '../agent/jd'
 import { callWindowInputTokens, useAgentChat } from '../agent/useAgentChat'
 import { confirmDialog } from '../data/dialogs'
 import AutoScrollWrapper from './AutoScrollWrapper.vue'
@@ -624,7 +625,7 @@ function saveEdit(id: string): void {
 			class="no-print rounded-lg border border-default bg-neutral-primary-medium px-3 py-2 text-xs text-body-subtle"
 		>
 			<span class="font-semibold">JD:</span>
-			<span>{{ job.jdSource.filename }}</span>
+			<span>{{ jdSourceLabel(job) }}</span>
 		</div>
 		<button
 			v-else
@@ -632,7 +633,7 @@ function saveEdit(id: string): void {
 			class="no-print rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900"
 			@click="emit('open-jd')"
 		>
-			<span class="font-semibold">No JD attached</span> — click to open the JD pane and add one.
+			<span class="font-semibold">No JD attached</span> — click to open the JD pane and add or paste one.
 		</button>
 		<div
 			v-if="job.kind === 'master'"

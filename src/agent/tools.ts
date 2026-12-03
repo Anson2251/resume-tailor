@@ -188,7 +188,7 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 		name: 'read_jd',
 		label: 'Read job description',
 		description:
-			'Read the attached job description for the active job. Returns attached:false when no JD PDF has been attached yet.',
+			'Read the attached job description for the active job. Returns attached:false when no JD has been attached or pasted yet.',
 		parameters: Type.Object({}),
 		execute: async () => {
 			const text = (job.jobDescription || '').trim()
@@ -197,7 +197,7 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 					return ok(
 						JSON.stringify({
 							attached: false,
-							hint: 'Master holds no JD by design. Ask the user to switch to a job profile (or create one) and attach the posting there.',
+							hint: 'Master holds no JD by design. Ask the user to switch to a job profile (or create one) and add the posting there.',
 						}),
 						{ attached: false },
 					)
@@ -205,7 +205,7 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 				return ok(
 					JSON.stringify({
 						attached: false,
-						hint: 'No JD attached. Ask the user to attach the posting PDF in the JD PDF pane; give only generic advice until then.',
+						hint: 'No JD attached. Ask the user to attach or paste the posting in the JD pane; give only generic advice until then.',
 					}),
 					{ attached: false },
 				)
@@ -215,8 +215,9 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 					attached: true,
 					company: job.company || null,
 					role: job.jobTitleTarget || null,
+					sourceKind: job.jdSource?.sourceKind ?? null,
 					filename: job.jdSource?.filename ?? null,
-					pageCount: job.jdSource?.pageCount ?? null,
+					pageCount: job.jdSource?.sourceKind === 'pdf' ? (job.jdSource?.pageCount ?? null) : null,
 					chars: text.length,
 					text: truncate(text, JD_CONTEXT_CHARS),
 				}),

@@ -27,6 +27,11 @@ import {
 } from './conversations'
 import { agentToolsFor, type JobMutations } from './tools'
 import { composeSystemPrompt } from './context'
+import { jdFingerprint, jdSourceLabel } from './jd'
+
+// Re-exported for callers/tests that used to import it from here; the
+// definition moved next to the ingest path so `jd.ts` never imports the chat.
+export { jdFingerprint }
 
 function agentText(msg: AgentMessage): string {
 	const m = msg as { content?: unknown }
@@ -305,10 +310,6 @@ function toLlmText(text: string): Message[] {
  * the extraction stamp, so a fingerprint compare catches attaches, replaces,
  * and removals without diffing the (possibly long) extracted text.
  */
-export function jdFingerprint(job: Job): string {
-	return `${job.jdSource?.pdfRefId ?? ''}|${job.jdSource?.extractedAt ?? ''}|${(job.jobDescription ?? '').length}`
-}
-
 const EMPTY_JD_PRINT = '||0'
 
 /**
@@ -322,10 +323,7 @@ export function jdChangeNotice(prevPrint: string, job: Job): string | null {
 	if (next === prevPrint) return null
 	const had = prevPrint !== EMPTY_JD_PRINT
 	const has = next !== EMPTY_JD_PRINT
-	const label =
-		job.jdSource?.filename || job.jobDescription?.trim()
-			? `${job.jdSource?.filename || 'posting'}${job.jdSource ? ` (${job.jdSource.pageCount} pages)` : ''}`
-			: null
+	const label = jdSourceLabel(job)
 	if (!had && has)
 		return `${JD_NOTICE_PREFIX}A job description was attached${label ? ` (${label})` : ''}. Earlier help was generic — call read_jd and ground further tailoring in it.`
 	if (had && !has)

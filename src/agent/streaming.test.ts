@@ -736,7 +736,13 @@ it('notices JD attach/replace/remove exactly once (pure)', () => {
 	expect(jdChangeNotice(empty, job)).toBe(null)
 
 	job.jobDescription = 'Need Vue experience.'
-	job.jdSource = { filename: 'a.pdf', pageCount: 1, extractedAt: '2026-01-01T00:00:00.000Z', pdfRefId: 'j.pdf' }
+	job.jdSource = {
+		sourceKind: 'pdf',
+		filename: 'a.pdf',
+		pageCount: 1,
+		extractedAt: '2026-01-01T00:00:00.000Z',
+		pdfRefId: 'j.pdf',
+	}
 	const attached = jdChangeNotice(empty, job)
 	expect(attached).toContain('attached')
 	expect(attached).toContain('read_jd')
@@ -763,7 +769,13 @@ it('tells the model when the JD is replaced mid-conversation', async () => {
 	const master = blankResume()
 	const job = blankJob('Test job', master)
 	job.jobDescription = 'Old posting about Java.'
-	job.jdSource = { filename: 'old.pdf', pageCount: 1, extractedAt: '2026-01-01T00:00:00.000Z', pdfRefId: 'j.pdf' }
+	job.jdSource = {
+		sourceKind: 'pdf',
+		filename: 'old.pdf',
+		pageCount: 1,
+		extractedAt: '2026-01-01T00:00:00.000Z',
+		pdfRefId: 'j.pdf',
+	}
 	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
 	const chat = useAgentChat(job, master, testMutate(seen), DEFAULT_MODEL, {
 		systemPrompt: 'Test system prompt.',
@@ -772,7 +784,13 @@ it('tells the model when the JD is replaced mid-conversation', async () => {
 
 	// Replace the posting between messages.
 	job.jobDescription = 'New posting about Vue and TypeScript.'
-	job.jdSource = { filename: 'new.pdf', pageCount: 2, extractedAt: '2026-02-02T00:00:00.000Z', pdfRefId: 'j.pdf' }
+	job.jdSource = {
+		sourceKind: 'pdf',
+		filename: 'new.pdf',
+		pageCount: 2,
+		extractedAt: '2026-02-02T00:00:00.000Z',
+		pdfRefId: 'j.pdf',
+	}
 	await chat.send('Again.')
 
 	expect(requests.length).toBe(2)

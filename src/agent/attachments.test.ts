@@ -92,7 +92,7 @@ describe('jd blob lifecycle', () => {
 	it('collects referenced refIds from jobs', () => {
 		const master = blankResume()
 		const job = blankJob('J1', master)
-		job.jdSource = { filename: 'a.pdf', pageCount: 1, extractedAt: '', pdfRefId: 'x.pdf' }
+		job.jdSource = { sourceKind: 'pdf', filename: 'a.pdf', pageCount: 1, extractedAt: '', pdfRefId: 'x.pdf' }
 		expect(referencedJdPdfs([job])).toEqual(new Set(['x.pdf']))
 	})
 })

@@ -93,7 +93,7 @@ describe('v2 profiles -> v3 jobs', () => {
 					sections: [],
 					view: { experience: [], projects: [], education: [], skills: [], custom: {} },
 					overrides: {},
-					jdSource: { filename: 'jd.pdf', pageCount: 1, extractedAt: '', pdfRefId: 'x.pdf' },
+					jdSource: { sourceKind: 'pdf', filename: 'jd.pdf', pageCount: 1, extractedAt: '', pdfRefId: 'x.pdf' },
 					conversations: [],
 					activeConversationId: null,
 				},

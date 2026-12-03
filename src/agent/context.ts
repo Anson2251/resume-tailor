@@ -1,5 +1,6 @@
 import type { Job, MasterResume } from '../data/types'
 import { buildPreview } from '../data/workspace'
+import { jdSourceLabel } from './jd'
 
 export const JD_CONTEXT_CHARS = 6000
 export const RESUME_FIELD_CHARS = 1200
@@ -57,10 +58,9 @@ export function resumeSnapshot(job: Job, master: MasterResume): string {
 
 export function jdBlock(job: Job): string {
 	if (!job.jobDescription?.trim()) {
-		return 'JD: NOT ATTACHED — ask the user to attach the posting PDF (JD PDF pane) before tailoring. Give only generic advice until then.'
+		return 'JD: NOT ATTACHED — ask the user to attach or paste the posting (JD pane) before tailoring. Give only generic advice until then.'
 	}
-	const src = job.jdSource
-	const label = src ? `${src.filename} (${src.pageCount} pages)` : 'attached'
+	const label = jdSourceLabel(job) ?? 'attached'
 	return [
 		`JD: ATTACHED (${label}, ${job.jobDescription.length} chars)`,
 		'--- JD text begins ---',

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { NButton, NUpload, NUploadDragger } from 'naive-ui'
 import type { UploadOnChange } from 'naive-ui'
-import { attachJdPdf, loadJdPdf, jdBlobUrl } from '../agent/jd'
+import { attachJdPdf, jdBlobUrl, jdSourceLabel, loadJdPdf } from '../agent/jd'
 import type { Job } from '../data/types'
 
 const props = defineProps<{
@@ -12,6 +12,8 @@ const props = defineProps<{
 const emit = defineEmits<{
 	(e: 'attached'): void
 }>()
+
+const jdLabel = computed(() => jdSourceLabel(props.job) ?? '')
 
 const blobUrl = ref<string | null>(null)
 const loading = ref(false)
@@ -86,7 +88,7 @@ const onUploadChange: UploadOnChange = ({ file }) => {
 		<div class="no-print flex flex-nowrap items-center gap-2">
 			<template v-if="job.jdSource">
 				<span class="flex flex-1 flex-nowrap text-xs text-nowrap text-body-subtle">
-					<span class="truncate">{{ job.jdSource.filename }}</span> · {{ job.jdSource.pageCount }} pages
+					<span class="truncate">{{ jdLabel }}</span>
 				</span>
 				<div class="shrink-0">
 					<NUpload

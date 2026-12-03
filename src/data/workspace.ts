@@ -412,20 +412,33 @@ function toJob(profile: Profile, raw: any): Job {
 		letterFont: normalizeFont(raw?.letterFont),
 		letterDensity: normalizeDensity(raw?.letterDensity ?? profile.density),
 		letterPaperSize: normalizePaperSize(raw?.letterPaperSize ?? profile.paperSize),
-		jdSource:
-			isMaster || !(raw?.jdSource && typeof raw.jdSource === 'object' && typeof raw.jdSource.pdfRefId === 'string')
-				? null
-				: {
-						filename: typeof raw.jdSource.filename === 'string' ? raw.jdSource.filename : '',
-						pageCount: typeof raw.jdSource.pageCount === 'number' ? raw.jdSource.pageCount : 0,
-						extractedAt: typeof raw.jdSource.extractedAt === 'string' ? raw.jdSource.extractedAt : '',
-						pdfRefId: raw.jdSource.pdfRefId,
-					},
+		jdSource: isMaster ? null : normalizeJdSource(raw?.jdSource),
 		conversations,
 		activeConversationId:
 			typeof raw?.activeConversationId === 'string' && conversations.some((c) => c.id === raw.activeConversationId)
 				? (raw.activeConversationId as string)
 				: null,
+	}
+}
+
+/**
+ * Provenance of the JD text. Legacy saves (pre-0.3.0) have a `pdfRefId` and no
+ * `sourceKind`, so they read as `pdf`. Pasted entries keep an empty `pdfRefId`
+ * on purpose — they have no stored bytes — and must not be dropped here.
+ */
+function normalizeJdSource(raw: any): Job['jdSource'] {
+	if (!raw || typeof raw !== 'object') return null
+	const kind = raw.sourceKind
+	const sourceKind = kind === 'pasted' || kind === 'import' ? kind : 'pdf'
+	const pdfRefId = typeof raw.pdfRefId === 'string' ? raw.pdfRefId : ''
+	const filename = typeof raw.filename === 'string' ? raw.filename : ''
+	if (!pdfRefId && sourceKind === 'pdf' && !filename) return null
+	return {
+		sourceKind,
+		filename,
+		pageCount: typeof raw.pageCount === 'number' && Number.isFinite(raw.pageCount) ? raw.pageCount : 0,
+		extractedAt: typeof raw.extractedAt === 'string' ? raw.extractedAt : '',
+		pdfRefId,
 	}
 }
 

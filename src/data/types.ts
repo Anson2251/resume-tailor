@@ -175,6 +175,21 @@ export interface CoverLetter {
 	credentialLine: string
 }
 
+/** Where the job-description text came from. Legacy saves normalize to `pdf`. */
+export type JdSourceKind = 'pdf' | 'pasted' | 'import'
+
+/**
+ * Provenance of `job.jobDescription`. `pdfRefId` is empty for pasted/imported
+ * text; those sources have no stored bytes and `pageCount` is 0.
+ */
+export interface JdSource {
+	sourceKind: JdSourceKind
+	filename: string
+	pageCount: number
+	extractedAt: string
+	pdfRefId: string
+}
+
 export interface Job extends Profile {
 	kind: 'master' | 'job'
 	company: string
@@ -189,7 +204,7 @@ export interface Job extends Profile {
 	letterDensity: number
 	/** Page size for cover-letter export (independent from the resume). */
 	letterPaperSize: PaperSize
-	jdSource: { filename: string; pageCount: number; extractedAt: string; pdfRefId: string } | null
+	jdSource: JdSource | null
 	conversations: Conversation[]
 	activeConversationId: string | null
 }
