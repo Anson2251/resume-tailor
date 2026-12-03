@@ -304,7 +304,7 @@ describe('workflow declarations on a JD change', () => {
 			extractedAt: '2026-01-01T00:00:00.000Z',
 			pdfRefId: 'j.pdf',
 		}
-		job.workflow = { analyzed: true, analyzedBy: 'user', ready: true }
+		job.workflow = { analyzed: true, analyzedBy: 'user' }
 		job.overrides = { item: { role: 'Tailored' } }
 		job.letter.body = 'Dear team,'
 
@@ -314,7 +314,7 @@ describe('workflow declarations on a JD change', () => {
 			makeStore(),
 		)
 
-		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null })
 		expect(job.overrides).toEqual({ item: { role: 'Tailored' } })
 		expect(job.letter.body).toBe('Dear team,')
 		expect(res.notice).toMatch(/Posting changed/)
@@ -328,6 +328,6 @@ describe('workflow declarations on a JD change', () => {
 			makeStore(),
 		)
 		expect(res.notice).toBeUndefined()
-		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null })
 	})
 })

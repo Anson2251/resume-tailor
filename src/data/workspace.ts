@@ -109,7 +109,7 @@ export function blankProfile(name: string, master: MasterResume, opts: BlankProf
 
 /** Every job starts with no explicit workflow declarations. */
 export function blankWorkflow(): JobWorkflow {
-	return { analyzed: false, analyzedBy: null, ready: false }
+	return { analyzed: false, analyzedBy: null }
 }
 
 /** Legacy saves have no `workflow`; a stale `analyzedBy` without `analyzed` is dropped. */
@@ -119,7 +119,6 @@ function normalizeWorkflow(raw: any): JobWorkflow {
 	return {
 		analyzed,
 		analyzedBy: analyzed && (by === 'user' || by === 'mira') ? by : null,
-		ready: raw?.ready === true,
 	}
 }
 

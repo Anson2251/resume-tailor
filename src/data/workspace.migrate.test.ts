@@ -229,20 +229,19 @@ describe('v3 jdSource normalization', () => {
 	})
 })
 
-type WorkflowShape = { analyzed: boolean; analyzedBy: string | null; ready: boolean }
+type WorkflowShape = { analyzed: boolean; analyzedBy: string | null }
 
 describe('v3 workflow normalization', () => {
 	const read = (raw: unknown) => (migrate(raw) as unknown as { jobs: { workflow: WorkflowShape }[] }).jobs[0].workflow
 
 	it('defaults a legacy save without workflow', () => {
-		expect(read(rawWorkspace(rawJob()))).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+		expect(read(rawWorkspace(rawJob()))).toEqual({ analyzed: false, analyzedBy: null })
 	})
 
 	it('keeps an explicit analysis and its provenance', () => {
 		expect(read(rawWorkspace(rawJob({ workflow: { analyzed: true, analyzedBy: 'user', ready: true } })))).toEqual({
 			analyzed: true,
 			analyzedBy: 'user',
-			ready: true,
 		})
 	})
 
@@ -250,7 +249,6 @@ describe('v3 workflow normalization', () => {
 		expect(read(rawWorkspace(rawJob({ workflow: { analyzed: false, analyzedBy: 'user', ready: false } })))).toEqual({
 			analyzed: false,
 			analyzedBy: null,
-			ready: false,
 		})
 	})
 
@@ -258,7 +256,6 @@ describe('v3 workflow normalization', () => {
 		expect(read(rawWorkspace(rawJob({ workflow: { analyzed: true, analyzedBy: 'somebody', ready: 'yes' } })))).toEqual({
 			analyzed: true,
 			analyzedBy: null,
-			ready: false,
 		})
 	})
 
@@ -266,6 +263,6 @@ describe('v3 workflow normalization', () => {
 		const raw = rawWorkspace(
 			rawJob({ kind: 'master', master: true, workflow: { analyzed: true, analyzedBy: 'mira', ready: true } }),
 		)
-		expect(read(raw)).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+		expect(read(raw)).toEqual({ analyzed: false, analyzedBy: null })
 	})
 })

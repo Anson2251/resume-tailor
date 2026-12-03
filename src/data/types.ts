@@ -194,7 +194,6 @@ export interface JdSource {
 export interface JobWorkflow {
 	analyzed: boolean
 	analyzedBy: 'user' | 'mira' | null
-	ready: boolean
 }
 
 export interface Job extends Profile {

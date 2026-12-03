@@ -53,8 +53,9 @@ No accounts, no duplicated content — and your workspace stays local except for
 
 ### 🤖 Mira — agent-assisted tailoring
 
-- **Per-job chat.** Each job has its own threaded conversations with Mira: send, stop, retry, regenerate any reply, edit-and-resend, and switch branches — the thread is saved with the job.
-- **Attach the JD once.** Drop the posting PDF into the JD pane, or paste the posting text (with an optional URL); Mira reads it and grounds every suggestion in it. No JD attached → she says so and gives only generic help.
+- **Per-job chat.** Each job has its own threaded conversations with Mira: send, stop, retry, regenerate any reply, edit-and-resend, and switch branches — the thread is saved with the job. Runs keep going when you switch panes; the panel is just a view of the run.
+- **First pass on autopilot.** Create a job from a posting and Mira runs the first tailoring pass herself in the background — reads the posting, maps the gaps, makes honest edits, drafts the cover letter — while the Agent pane shows progress only. She stops to ask when a fact is missing, and the normal chat returns when she's done.
+- **Add the posting at job creation.** The New job dialog takes a PDF or pasted text (plus an optional URL), asks Mira for the company, role and posting number, and lets you confirm them before the job exists. The JD pane can replace the posting later by PDF or paste; Mira grounds every suggestion in it. No JD attached → she says so and gives only generic help.
 - **She edits through tools, not guesses.** Bullet rewrites, title/summary, cover-letter body and fields, and visibility changes land as the same overrides you'd make by hand — with a confirm step before hiding a lot at once. Reads and coaching stay available on Master; tailoring writes refuse there and point you at a job.
 - **Guided by manuals.** Mira pulls in focused guidance on demand: cover-letter craft, the app's own mechanics, brainstorming when your resume is thin, the answer-sheet method for students/new grads, and humanizer prose polish that removes AI writing tells.
 - **Honest by design.** She asks for true facts before drafting, never invents employers, metrics, or skills, mirrors the posting's language, and flags JD requirements you don't yet meet. See [Fair use](#fair-use).

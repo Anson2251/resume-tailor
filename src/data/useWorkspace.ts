@@ -326,11 +326,6 @@ export function markJobAnalyzed(job: Job, by: 'user' | 'mira'): void {
 	}
 }
 
-/** Explicit "ready to export" declaration — never inferred. */
-export function markJobReady(job: Job): void {
-	job.workflow = { ...(job.workflow || { analyzed: false, analyzedBy: null, ready: false }), ready: true }
-}
-
 // --- Overrides -------------------------------------------------------------
 
 /** Drop every per-job override on the active profile. */

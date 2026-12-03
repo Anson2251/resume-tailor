@@ -34,7 +34,7 @@ import {
 } from '../agent/conversations'
 import { selectSibling } from '../agent/panes'
 import { jdSourceLabel } from '../agent/jd'
-import { jobMutations, markJobAnalyzed, markJobReady } from '../data/useWorkspace'
+import { jobMutations } from '../data/useWorkspace'
 import {
 	agentKey,
 	clearAgentDraft,
@@ -48,7 +48,8 @@ import { callWindowInputTokens, useAgentChat } from '../agent/useAgentChat'
 import { confirmDialog } from '../data/dialogs'
 import AutoScrollWrapper from './AutoScrollWrapper.vue'
 import StreamMarkdown from './StreamMarkdown.vue'
-import TailoringStepper from './TailoringStepper.vue'
+import InitialTailoringPanel from './InitialTailoringPanel.vue'
+import { initialTailoringState } from '../agent/initialTailoring'
 import type { Job, MasterResume } from '../data/types'
 
 const props = defineProps<{
@@ -61,12 +62,7 @@ const emit = defineEmits<{
 	(e: 'open-settings'): void
 	(e: 'open-jd'): void
 	(e: 'open-letter'): void
-	(e: 'open-preview', doc: 'resume' | 'letter'): void
 }>()
-
-/** Prefilled prompt for stage 2: Mira maps the posting against the resume. */
-const MAP_GAPS_PROMPT =
-	'Map my gaps: go through the job description requirement by requirement and tell me which ones my resume already evidences, which are only wording differences I could mirror, and which are genuine gaps. Do not invent any experience.'
 
 const conversationId = computed(() => props.job.activeConversationId)
 const chatKey = computed(() => agentKey(props.pane, conversationId.value))
@@ -157,6 +153,9 @@ watch(hasEnabledModels, () => {
 const activeProviderName = computed(
 	() => listProviders().find((p) => p.value === settings.provider)?.name ?? settings.provider,
 )
+
+/** While Mira runs the unattended first pass, the pane is progress only. */
+const initialRunActive = computed(() => initialTailoringState(props.job.id).status === 'running')
 
 const chat = useAgentChat(
 	props.job,
@@ -266,14 +265,15 @@ const currentTitle = computed(() => conversationTitle(convo.value))
 const sessionMenuOpen = ref(false)
 
 function selectSession(id: string): void {
-	if (id === convo.value.id || chat.sending.value) return
+	// Switching is safe now: a run keeps working in the background.
+	if (id === convo.value.id) return
 	props.job.activeConversationId = id
 	touchConversation(activeConversation(props.job.conversations, id))
 	scrollToBottomAfterRender()
 }
 
 function newSession(): void {
-	if (chat.sending.value) return
+	// A running conversation keeps going in the background.
 	const fresh = blankConversation()
 	props.job.conversations.push(fresh)
 	props.job.activeConversationId = fresh.id
@@ -335,19 +335,6 @@ function relativeTime(ts: number): string {
 function sendOnEnter(e: KeyboardEvent): void {
 	if (e.isComposing) return
 	send()
-}
-
-function fillMapGaps(): void {
-	input.value = MAP_GAPS_PROMPT
-}
-
-function markAnalyzed(): void {
-	markJobAnalyzed(props.job, 'user')
-}
-
-function markReady(): void {
-	markJobReady(props.job)
-	emit('open-preview', 'resume')
 }
 
 function send(): void {
@@ -558,249 +545,257 @@ function saveEdit(id: string): void {
 
 <template>
 	<div class="flex min-h-0 flex-1 flex-col gap-3">
-		<TailoringStepper
-			:job="job"
-			@map-gaps="fillMapGaps"
-			@mark-analyzed="markAnalyzed"
-			@open-preview="(doc) => emit('open-preview', doc)"
-			@mark-ready="markReady"
-		/>
-		<div
-			v-if="job.jdSource"
-			class="no-print rounded-lg border border-default bg-neutral-primary-medium px-3 py-2 text-xs text-body-subtle"
-		>
-			<span class="font-semibold">JD:</span>
-			<span>{{ jdSourceLabel(job) }}</span>
-		</div>
-		<button
-			v-else
-			type="button"
-			class="no-print rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900"
-			@click="emit('open-jd')"
-		>
-			<span class="font-semibold">No JD attached</span> — click to open the JD pane and add or paste one.
-		</button>
-		<div
-			v-if="job.kind === 'master'"
-			class="no-print rounded-lg border border-default bg-neutral-primary-medium px-3 py-2 text-xs text-body-subtle"
-		>
-			<span class="font-semibold">Master:</span> rewrites here refine the shared content for every job. Title, summary,
-			letter and visibility live on jobs.
-		</div>
-
-		<div
-			v-if="showSetupTip"
-			class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-default px-6 py-10 text-center"
-		>
-			<span class="inline-flex rounded-full bg-brand-soft p-3 text-fg-brand">
-				<Icon size="24"><ChatMultiple16Regular /></Icon>
-			</span>
-			<h3 class="text-sm font-semibold text-heading">Set up Mira to start tailoring</h3>
-			<p class="max-w-72 text-xs leading-relaxed text-body-subtle">
-				Open Settings to add a provider key, then enable the models you want. Keys stay in your OS keychain on desktop,
-				and in this session only on web.
-			</p>
-			<div class="no-print flex items-center gap-2">
-				<NButton size="small" type="primary" @click="emit('open-settings')">Open settings</NButton>
-			</div>
-		</div>
-		<div
-			v-else-if="showKeyTip"
-			class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-default px-6 py-10 text-center"
-		>
-			<span class="inline-flex rounded-full bg-brand-soft p-3 text-fg-brand">
-				<Icon size="24"><Key16Regular /></Icon>
-			</span>
-			<h3 class="text-sm font-semibold text-heading">
-				{{ isConfigured ? `Add your ${activeProviderName} key to use Mira` : 'Set up Mira to start tailoring' }}
-			</h3>
-			<p v-if="isConfigured" class="max-w-72 text-xs leading-relaxed text-body-subtle">
-				Mira brings the models — you bring the key (BYOK). Keys stay in your OS keychain on desktop, and in this session
-				only on web. Nothing is saved in your workspace.
-			</p>
-			<p v-else class="max-w-72 text-xs leading-relaxed text-body-subtle">
-				Pick a provider and model in Settings, then add its API key. Mira brings the models — you bring the key (BYOK).
-			</p>
-			<div class="no-print flex items-center gap-2">
-				<NButton size="small" type="primary" @click="emit('open-settings')">Open settings</NButton>
-				<NButton v-if="isConfigured" size="small" secondary @click="void refreshKeyState()">
-					I&rsquo;ve added it — check again
-				</NButton>
-			</div>
-		</div>
+		<InitialTailoringPanel v-if="initialRunActive" :job="job" />
 		<template v-else>
-			<div class="flex min-h-0 flex-1 flex-col gap-2">
-				<AutoScrollWrapper
-					ref="scroller"
-					class="min-h-0 flex-1"
-					:initial-top="initialChatTop"
-					@scroll="(top) => setScroll(chatKey, { top })"
-				>
-					<div class="flex flex-col gap-2">
-						<div
-							v-for="(group, gi) in groups"
-							:key="group.key"
-							class="group flex items-end gap-1"
-							:class="group.kind === 'user' ? 'self-end' : 'w-full'"
-						>
-							<button
-								v-if="group.kind === 'user' && editingId !== group.msgs[0].id"
-								class="no-print mb-1 shrink-0 rounded px-1.5 py-0.5 text-[13px] text-body-subtle opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-neutral-tertiary"
-								title="Edit and resend"
-								:disabled="chat.sending.value"
-								@click="startEdit(group.msgs[0].id)"
-								square
+			<div
+				v-if="job.jdSource"
+				class="no-print rounded-lg border border-default bg-neutral-primary-medium px-3 py-2 text-xs text-body-subtle"
+			>
+				<span class="font-semibold">JD:</span>
+				<span>{{ jdSourceLabel(job) }}</span>
+			</div>
+			<button
+				v-else
+				type="button"
+				class="no-print rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-xs text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900"
+				@click="emit('open-jd')"
+			>
+				<span class="font-semibold">No JD attached</span> — click to open the JD pane and add or paste one.
+			</button>
+			<div
+				v-if="job.kind === 'master'"
+				class="no-print rounded-lg border border-default bg-neutral-primary-medium px-3 py-2 text-xs text-body-subtle"
+			>
+				<span class="font-semibold">Master:</span> rewrites here refine the shared content for every job. Title,
+				summary, letter and visibility live on jobs.
+			</div>
+
+			<div
+				v-if="showSetupTip"
+				class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-default px-6 py-10 text-center"
+			>
+				<span class="inline-flex rounded-full bg-brand-soft p-3 text-fg-brand">
+					<Icon size="24"><ChatMultiple16Regular /></Icon>
+				</span>
+				<h3 class="text-sm font-semibold text-heading">Set up Mira to start tailoring</h3>
+				<p class="max-w-72 text-xs leading-relaxed text-body-subtle">
+					Open Settings to add a provider key, then enable the models you want. Keys stay in your OS keychain on
+					desktop, and in this session only on web.
+				</p>
+				<div class="no-print flex items-center gap-2">
+					<NButton size="small" type="primary" @click="emit('open-settings')">Open settings</NButton>
+				</div>
+			</div>
+			<div
+				v-else-if="showKeyTip"
+				class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-default px-6 py-10 text-center"
+			>
+				<span class="inline-flex rounded-full bg-brand-soft p-3 text-fg-brand">
+					<Icon size="24"><Key16Regular /></Icon>
+				</span>
+				<h3 class="text-sm font-semibold text-heading">
+					{{ isConfigured ? `Add your ${activeProviderName} key to use Mira` : 'Set up Mira to start tailoring' }}
+				</h3>
+				<p v-if="isConfigured" class="max-w-72 text-xs leading-relaxed text-body-subtle">
+					Mira brings the models — you bring the key (BYOK). Keys stay in your OS keychain on desktop, and in this
+					session only on web. Nothing is saved in your workspace.
+				</p>
+				<p v-else class="max-w-72 text-xs leading-relaxed text-body-subtle">
+					Pick a provider and model in Settings, then add its API key. Mira brings the models — you bring the key
+					(BYOK).
+				</p>
+				<div class="no-print flex items-center gap-2">
+					<NButton size="small" type="primary" @click="emit('open-settings')">Open settings</NButton>
+					<NButton v-if="isConfigured" size="small" secondary @click="void refreshKeyState()">
+						I&rsquo;ve added it — check again
+					</NButton>
+				</div>
+			</div>
+			<template v-else>
+				<div class="flex min-h-0 flex-1 flex-col gap-2">
+					<AutoScrollWrapper
+						ref="scroller"
+						class="min-h-0 flex-1"
+						:initial-top="initialChatTop"
+						@scroll="(top) => setScroll(chatKey, { top })"
+					>
+						<div class="flex flex-col gap-2">
+							<div
+								v-for="(group, gi) in groups"
+								:key="group.key"
+								class="group flex items-end gap-1"
+								:class="group.kind === 'user' ? 'self-end' : 'w-full'"
 							>
-								<Icon size="16"><Edit16Regular /></Icon>
-							</button>
-							<div v-if="group.kind === 'user'" class="min-w-0 rounded-lg bg-brand px-3 py-2 text-sm text-white">
-								<template v-if="editingId === group.msgs[0].id">
-									<div class="mb-1">
-										<NInput
-											v-model:value="editDraft"
-											type="textarea"
-											:autosize="{ minRows: 3, maxRows: 8 }"
-											:disabled="chat.sending.value"
-											@keyup.escape="cancelEdit"
-										/>
-									</div>
-									<div class="no-print flex justify-end gap-1">
-										<button
-											class="inline-flex items-center justify-center rounded-lg px-2 py-0.5 text-xs font-medium text-white transition hover:bg-white/10"
-											@click="cancelEdit"
-										>
-											Cancel
-										</button>
-										<button
-											class="inline-flex items-center justify-center rounded-lg bg-white px-2 py-0.5 text-xs font-medium text-fg-brand transition hover:bg-brand-softer disabled:opacity-60"
-											:disabled="!editDraft.trim() || chat.sending.value"
-											@click="saveEdit(group.msgs[0].id)"
-										>
-											Save & resend
-										</button>
-									</div>
-								</template>
-								<pre v-else class="whitespace-pre-wrap">{{ group.msgs[0].text || '…' }}</pre>
-							</div>
-							<div v-else class="w-full min-w-0 px-1 py-1.5 text-sm text-heading">
-								<div class="flex flex-col gap-1">
-									<div v-for="(msg, mi) in group.msgs" :key="msg.id" class="flex min-w-0 flex-col gap-1.5">
-										<details
-											v-if="msg.reasoning?.trim()"
-											class="rounded-md border border-default bg-neutral-secondary px-2 py-1.5 text-[13px]"
-											:open="chat.sending.value && gi === groups.length - 1 && mi === group.msgs.length - 1"
-										>
-											<summary class="flex cursor-pointer list-none items-center gap-1.5">
-												<span
-													class="inline-flex"
-													:ref="(el) => setBrainEl(msg.id, el)"
-													@mouseenter="brainHoverStart(msg.id)"
-													@mouseleave="brainHoverEnd(msg.id)"
-												>
-													<Icon size="16" aria-hidden="true"><BrainCircuit20Regular /></Icon>
-												</span>
-												<span class="min-w-0 flex-1 truncate font-medium">Thinking</span>
-												<span
-													v-if="chat.sending.value && gi === groups.length - 1 && mi === group.msgs.length - 1"
-													class="shrink-0 rounded-full bg-brand-soft px-1.5 py-0.5 text-[11px] text-fg-brand"
-													>Thinking…</span
-												>
-											</summary>
-											<StreamMarkdown :text="msg.reasoning!" :streaming="chat.sending.value" class="mt-1.5" />
-										</details>
-										<StreamMarkdown v-if="msg.text.trim()" :text="msg.text" :streaming="chat.sending.value" />
-										<div v-if="msg.toolCalls?.length" class="flex flex-col gap-1.5">
+								<button
+									v-if="group.kind === 'user' && editingId !== group.msgs[0].id"
+									class="no-print mb-1 shrink-0 rounded px-1.5 py-0.5 text-[13px] text-body-subtle opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-neutral-tertiary"
+									title="Edit and resend"
+									:disabled="chat.sending.value"
+									@click="startEdit(group.msgs[0].id)"
+									square
+								>
+									<Icon size="16"><Edit16Regular /></Icon>
+								</button>
+								<div v-if="group.kind === 'user'" class="min-w-0 rounded-lg bg-brand px-3 py-2 text-sm text-white">
+									<template v-if="editingId === group.msgs[0].id">
+										<div class="mb-1">
+											<NInput
+												v-model:value="editDraft"
+												type="textarea"
+												:autosize="{ minRows: 3, maxRows: 8 }"
+												:disabled="chat.sending.value"
+												@keyup.escape="cancelEdit"
+											/>
+										</div>
+										<div class="no-print flex justify-end gap-1">
+											<button
+												class="inline-flex items-center justify-center rounded-lg px-2 py-0.5 text-xs font-medium text-white transition hover:bg-white/10"
+												@click="cancelEdit"
+											>
+												Cancel
+											</button>
+											<button
+												class="inline-flex items-center justify-center rounded-lg bg-white px-2 py-0.5 text-xs font-medium text-fg-brand transition hover:bg-brand-softer disabled:opacity-60"
+												:disabled="!editDraft.trim() || chat.sending.value"
+												@click="saveEdit(group.msgs[0].id)"
+											>
+												Save & resend
+											</button>
+										</div>
+									</template>
+									<pre v-else class="whitespace-pre-wrap">{{ group.msgs[0].text || '…' }}</pre>
+								</div>
+								<div v-else class="w-full min-w-0 px-1 py-1.5 text-sm text-heading">
+									<div class="flex flex-col gap-1">
+										<div v-for="(msg, mi) in group.msgs" :key="msg.id" class="flex min-w-0 flex-col gap-1.5">
 											<details
-												v-for="tool in msg.toolCalls"
-												:key="tool.id"
-												class="rounded-md border px-2 py-1.5 text-[13px]"
-												:class="
-													tool.isError
-														? 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950/40'
-														: 'border-emerald-300/60 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40'
-												"
+												v-if="msg.reasoning?.trim()"
+												class="rounded-md border border-default bg-neutral-secondary px-2 py-1.5 text-[13px]"
+												:open="chat.sending.value && gi === groups.length - 1 && mi === group.msgs.length - 1"
 											>
 												<summary class="flex cursor-pointer list-none items-center gap-1.5">
-													<Icon size="16" aria-hidden="true"><Toolbox16Regular /></Icon>
-													<span class="min-w-0 flex-1 truncate font-medium">{{ toolLabel(tool.name) }}</span>
 													<span
-														class="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px]"
-														:class="
-															toolStatus(tool) === 'running' || toolStatus(tool) === 'drafting'
-																? 'bg-brand-soft text-fg-brand'
-																: toolStatus(tool) === 'ok'
-																	? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200'
-																	: toolStatus(tool) === 'interrupted'
-																		? 'bg-neutral-quaternary text-body'
-																		: 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-200'
-														"
-														><span
-															v-if="toolStatus(tool) === 'running' || toolStatus(tool) === 'drafting'"
-															class="inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-t-transparent"
-															aria-hidden="true"
-														></span
-														>{{
-															toolStatus(tool) === 'running'
-																? 'Running…'
-																: toolStatus(tool) === 'drafting'
-																	? 'Preparing…'
-																	: toolStatus(tool) === 'ok'
-																		? 'OK'
-																		: toolStatus(tool) === 'interrupted'
-																			? 'Interrupted'
-																			: 'Error'
-														}}</span
+														class="inline-flex"
+														:ref="(el) => setBrainEl(msg.id, el)"
+														@mouseenter="brainHoverStart(msg.id)"
+														@mouseleave="brainHoverEnd(msg.id)"
+													>
+														<Icon size="16" aria-hidden="true"><BrainCircuit20Regular /></Icon>
+													</span>
+													<span class="min-w-0 flex-1 truncate font-medium">Thinking</span>
+													<span
+														v-if="chat.sending.value && gi === groups.length - 1 && mi === group.msgs.length - 1"
+														class="shrink-0 rounded-full bg-brand-soft px-1.5 py-0.5 text-[11px] text-fg-brand"
+														>Thinking…</span
 													>
 												</summary>
-												<div v-if="tool.args" class="mt-1.5">
-													<span class="text-xs font-medium text-body-subtle">Args:</span>
+												<StreamMarkdown :text="msg.reasoning!" :streaming="chat.sending.value" class="mt-1.5" />
+											</details>
+											<StreamMarkdown v-if="msg.text.trim()" :text="msg.text" :streaming="chat.sending.value" />
+											<div v-if="msg.toolCalls?.length" class="flex flex-col gap-1.5">
+												<details
+													v-for="tool in msg.toolCalls"
+													:key="tool.id"
+													class="rounded-md border px-2 py-1.5 text-[13px]"
+													:class="
+														tool.isError
+															? 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950/40'
+															: 'border-emerald-300/60 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40'
+													"
+												>
+													<summary class="flex cursor-pointer list-none items-center gap-1.5">
+														<Icon size="16" aria-hidden="true"><Toolbox16Regular /></Icon>
+														<span class="min-w-0 flex-1 truncate font-medium">{{ toolLabel(tool.name) }}</span>
+														<span
+															class="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px]"
+															:class="
+																toolStatus(tool) === 'running' || toolStatus(tool) === 'drafting'
+																	? 'bg-brand-soft text-fg-brand'
+																	: toolStatus(tool) === 'ok'
+																		? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200'
+																		: toolStatus(tool) === 'interrupted'
+																			? 'bg-neutral-quaternary text-body'
+																			: 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-200'
+															"
+															><span
+																v-if="toolStatus(tool) === 'running' || toolStatus(tool) === 'drafting'"
+																class="inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-t-transparent"
+																aria-hidden="true"
+															></span
+															>{{
+																toolStatus(tool) === 'running'
+																	? 'Running…'
+																	: toolStatus(tool) === 'drafting'
+																		? 'Preparing…'
+																		: toolStatus(tool) === 'ok'
+																			? 'OK'
+																			: toolStatus(tool) === 'interrupted'
+																				? 'Interrupted'
+																				: 'Error'
+															}}</span
+														>
+													</summary>
+													<div v-if="tool.args" class="mt-1.5">
+														<span class="text-xs font-medium text-body-subtle">Args:</span>
+														<JsonTreeView
+															v-if="toolArgsJson(tool.args)"
+															:json="toolArgsJson(tool.args)!"
+															rootKey="args"
+															:maxDepth="2"
+															:colorScheme="isDarkTree ? 'dark' : 'light'"
+															class="mt-1 max-h-48 overflow-y-auto rounded bg-black/5 p-2 text-xs dark:bg-white/5"
+														/>
+														<code v-else class="break-all text-xs text-body-subtle">{{ tool.args }}</code>
+													</div>
 													<JsonTreeView
-														v-if="toolArgsJson(tool.args)"
-														:json="toolArgsJson(tool.args)!"
-														rootKey="args"
+														v-if="toolResultJson(tool.result)"
+														:json="toolResultJson(tool.result)!"
+														:rootKey="tool.name"
 														:maxDepth="2"
 														:colorScheme="isDarkTree ? 'dark' : 'light'"
-														class="mt-1 max-h-48 overflow-y-auto rounded bg-black/5 p-2 text-xs dark:bg-white/5"
+														class="mt-1.5 max-h-48 overflow-y-auto rounded bg-black/5 p-2 text-xs dark:bg-white/5"
 													/>
-													<code v-else class="break-all text-xs text-body-subtle">{{ tool.args }}</code>
-												</div>
-												<JsonTreeView
-													v-if="toolResultJson(tool.result)"
-													:json="toolResultJson(tool.result)!"
-													:rootKey="tool.name"
-													:maxDepth="2"
-													:colorScheme="isDarkTree ? 'dark' : 'light'"
-													class="mt-1.5 max-h-48 overflow-y-auto rounded bg-black/5 p-2 text-xs dark:bg-white/5"
-												/>
-												<pre
-													v-else-if="tool.result"
-													class="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded bg-black/5 p-2 text-xs dark:bg-white/5"
-													>{{ tool.result }}</pre>
-												<p v-else-if="tool.status === 'running'" class="mt-1.5 text-xs text-body-subtle">
-													{{ chat.sending.value ? 'Running…' : 'Interrupted before a result arrived.' }}
-												</p>
-												<p v-else-if="tool.status === 'drafting'" class="mt-1.5 text-xs text-body-subtle">
-													{{
-														chat.sending.value
-															? 'Composing the call arguments…'
-															: 'Interrupted before the call was sent.'
-													}}
-												</p>
-												<button
-													v-if="tool.name === 'update_cover_letter' || tool.name === 'update_letter_field'"
-													type="button"
-													class="no-print mt-1.5 rounded px-1.5 py-0.5 text-xs font-medium text-fg-brand hover:bg-brand-softer"
-													@click="emit('open-letter')"
-												>
-													Review in Cover letter pane →
-												</button>
-											</details>
+													<pre
+														v-else-if="tool.result"
+														class="mt-1.5 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded bg-black/5 p-2 text-xs dark:bg-white/5"
+														>{{ tool.result }}</pre>
+													<p v-else-if="tool.status === 'running'" class="mt-1.5 text-xs text-body-subtle">
+														{{ chat.sending.value ? 'Running…' : 'Interrupted before a result arrived.' }}
+													</p>
+													<p v-else-if="tool.status === 'drafting'" class="mt-1.5 text-xs text-body-subtle">
+														{{
+															chat.sending.value
+																? 'Composing the call arguments…'
+																: 'Interrupted before the call was sent.'
+														}}
+													</p>
+													<button
+														v-if="tool.name === 'update_cover_letter' || tool.name === 'update_letter_field'"
+														type="button"
+														class="no-print mt-1.5 rounded px-1.5 py-0.5 text-xs font-medium text-fg-brand hover:bg-brand-softer"
+														@click="emit('open-letter')"
+													>
+														Review in Cover letter pane →
+													</button>
+												</details>
+											</div>
 										</div>
 									</div>
-								</div>
-								<span v-if="!groupHasContent(group) && gi === groups.length - 1">
+									<span v-if="!groupHasContent(group) && gi === groups.length - 1">
+										<span
+											v-if="chat.sending.value"
+											class="typing-indicator text-body-subtle"
+											role="status"
+											aria-label="Waiting for reply"
+										>
+											<span class="typing-dot"></span>
+											<span class="typing-dot"></span>
+											<span class="typing-dot"></span>
+										</span>
+										<span v-else class="text-body-subtle">…</span>
+									</span>
 									<span
-										v-if="chat.sending.value"
+										v-else-if="gi === groups.length - 1 && chat.sending.value && !chat.assistantStreaming.value"
 										class="typing-indicator text-body-subtle"
 										role="status"
 										aria-label="Waiting for reply"
@@ -809,225 +804,219 @@ function saveEdit(id: string): void {
 										<span class="typing-dot"></span>
 										<span class="typing-dot"></span>
 									</span>
-									<span v-else class="text-body-subtle">…</span>
-								</span>
-								<span
-									v-else-if="gi === groups.length - 1 && chat.sending.value && !chat.assistantStreaming.value"
-									class="typing-indicator text-body-subtle"
-									role="status"
-									aria-label="Waiting for reply"
-								>
-									<span class="typing-dot"></span>
-									<span class="typing-dot"></span>
-									<span class="typing-dot"></span>
-								</span>
-								<div
-									class="no-print mt-1 flex items-center gap-1 text-[13px] text-body-subtle opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100"
-								>
-									<template v-if="siblingOf(group.msgs[0].id) && siblingOf(group.msgs[0].id)!.ids.length > 1">
-										<button
-											class="rounded px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10"
-											title="Previous version"
-											:disabled="chat.sending.value"
-											@click="cycleAt(group.msgs[0].id, -1)"
-											square
-										>
-											<Icon size="16"><ChevronLeft16Regular /></Icon>
-										</button>
-										<span class="tabular-nums"
-											>{{ siblingOf(group.msgs[0].id)!.index + 1 }}/{{ siblingOf(group.msgs[0].id)!.ids.length }}</span
-										>
-										<button
-											class="rounded px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10"
-											title="Next version"
-											:disabled="chat.sending.value"
-											@click="cycleAt(group.msgs[0].id, 1)"
-											square
-										>
-											<Icon size="16"><ChevronRight16Regular /></Icon>
-										</button>
-										<span class="mx-0.5">·</span>
-									</template>
-									<button
-										v-if="groupHasContent(group)"
-										class="rounded px-1.5 py-0.5 hover:bg-neutral-tertiary"
-										title="Regenerate this reply"
-										:disabled="chat.sending.value"
-										@click="void chat.regenerate(group.msgs[0].id)"
-										square
+									<div
+										class="no-print mt-1 flex items-center gap-1 text-[13px] text-body-subtle opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100"
 									>
-										<Icon size="16"><ArrowClockwise16Regular /></Icon>
-									</button>
+										<template v-if="siblingOf(group.msgs[0].id) && siblingOf(group.msgs[0].id)!.ids.length > 1">
+											<button
+												class="rounded px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+												title="Previous version"
+												:disabled="chat.sending.value"
+												@click="cycleAt(group.msgs[0].id, -1)"
+												square
+											>
+												<Icon size="16"><ChevronLeft16Regular /></Icon>
+											</button>
+											<span class="tabular-nums"
+												>{{ siblingOf(group.msgs[0].id)!.index + 1 }}/{{
+													siblingOf(group.msgs[0].id)!.ids.length
+												}}</span
+											>
+											<button
+												class="rounded px-1.5 py-0.5 hover:bg-black/10 dark:hover:bg-white/10"
+												title="Next version"
+												:disabled="chat.sending.value"
+												@click="cycleAt(group.msgs[0].id, 1)"
+												square
+											>
+												<Icon size="16"><ChevronRight16Regular /></Icon>
+											</button>
+											<span class="mx-0.5">·</span>
+										</template>
+										<button
+											v-if="groupHasContent(group)"
+											class="rounded px-1.5 py-0.5 hover:bg-neutral-tertiary"
+											title="Regenerate this reply"
+											:disabled="chat.sending.value"
+											@click="void chat.regenerate(group.msgs[0].id)"
+											square
+										>
+											<Icon size="16"><ArrowClockwise16Regular /></Icon>
+										</button>
+									</div>
 								</div>
 							</div>
+							<p v-if="!chat.messages.value.length" class="text-sm text-body-subtle">
+								Ask to tailor a bullet, draft the cover letter, or critique the resume against the JD.
+							</p>
 						</div>
-						<p v-if="!chat.messages.value.length" class="text-sm text-body-subtle">
-							Ask to tailor a bullet, draft the cover letter, or critique the resume against the JD.
-						</p>
-					</div>
-				</AutoScrollWrapper>
+					</AutoScrollWrapper>
 
-				<div v-if="chat.error.value" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs">
-					{{ chat.error.value }}
-					<button
-						class="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
-						@click="emit('open-settings')"
-					>
-						Open settings
-					</button>
-				</div>
-
-				<div class="no-print flex items-center justify-between gap-1 text-xs text-body-subtle">
-					<NPopover
-						:show="sessionMenuOpen"
-						trigger="click"
-						placement="top-start"
-						:show-arrow="false"
-						:content-style="{ padding: '4px' }"
-						@update:show="sessionMenuOpen = $event"
-					>
-						<template #trigger>
-							<button
-								class="inline-flex max-w-52 items-center gap-1 truncate rounded-lg px-2 py-1 text-xs font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
-								:title="`Session: ${currentTitle}`"
-							>
-								<span class="inline-flex min-w-0 items-center gap-1 truncate"
-									><Icon size="16"><ChatMultiple16Regular /></Icon
-									><span class="truncate">{{ currentTitle }}</span></span
-								>
-								<Icon size="16" class="shrink-0"><ChevronDown16Regular /></Icon>
-							</button>
-						</template>
-						<div
-							class="no-print flex max-h-64 min-w-64 flex-col gap-1 overflow-y-auto"
-							@click="sessionMenuOpen = false"
+					<div v-if="chat.error.value" class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs">
+						{{ chat.error.value }}
+						<button
+							class="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
+							@click="emit('open-settings')"
 						>
-							<button
-								type="button"
-								class="inline-flex w-full items-center justify-start gap-1 rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
-								:disabled="chat.sending.value"
-								@click="newSession"
-							>
-								<span class="inline-flex min-w-0 flex-1 items-center gap-1 truncate"
-									><Icon size="16"><Add16Regular /></Icon>New session</span
+							Open settings
+						</button>
+					</div>
+
+					<div class="no-print flex items-center justify-between gap-1 text-xs text-body-subtle">
+						<NPopover
+							:show="sessionMenuOpen"
+							trigger="click"
+							placement="top-start"
+							:show-arrow="false"
+							:content-style="{ padding: '4px' }"
+							@update:show="sessionMenuOpen = $event"
+						>
+							<template #trigger>
+								<button
+									class="inline-flex max-w-52 items-center gap-1 truncate rounded-lg px-2 py-1 text-xs font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
+									:title="`Session: ${currentTitle}`"
 								>
-							</button>
-							<div
-								v-for="s in sessions"
-								:key="s.id"
-								class="flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-left text-[13px] text-body transition hover:bg-neutral-tertiary"
-								:class="{ 'bg-neutral-tertiary': s.active }"
-								:title="s.title"
-							>
-								<span
-									v-if="renamingId === s.id"
-									class="flex min-w-0 flex-1 items-center gap-1"
-									@click.stop
-									@mousedown.stop
-								>
-									<NInput
-										v-model:value="renameDraft"
-										size="small"
-										:placeholder="s.title"
-										:maxlength="120"
-										autofocus
-										@keyup.enter="commitRenameOnEnter($event, s.id)"
-										@keyup.escape="renamingId = null"
-										@blur="commitRename(s.id)"
-									/>
-								</span>
-								<template v-else>
-									<button
-										type="button"
-										class="min-w-0 flex-1 flex-col items-start! truncate text-left!"
-										@click="selectSession(s.id)"
+									<span class="inline-flex min-w-0 items-center gap-1 truncate"
+										><Icon size="16"><ChatMultiple16Regular /></Icon
+										><span class="truncate">{{ currentTitle }}</span></span
 									>
-										<span class="inline-flex items-center gap-1"
-											><Icon v-if="s.active" size="16" class="shrink-0"><Checkmark16Regular /></Icon>{{ s.title }}</span
-										>
-										<span class="block truncate text-[11px] text-body-subtle">
-											{{ s.count }} msgs<span v-if="relativeTime(s.updatedAt)"> · {{ relativeTime(s.updatedAt) }}</span>
-										</span>
-									</button>
-									<span class="flex shrink-0 gap-0.5">
-										<button
-											type="button"
-											class="rounded px-1 text-body-subtle hover:text-heading"
-											title="Rename session"
-											@click.stop="startRename(s.id)"
-											square
-										>
-											<Icon size="16"><Edit16Regular /></Icon>
-										</button>
-										<button
-											type="button"
-											class="rounded px-1 text-body-subtle hover:text-danger"
-											title="Delete session"
-											:disabled="chat.sending.value"
-											@click.stop="deleteSession(s.id)"
-											square
-										>
-											<Icon size="16"><Dismiss16Regular /></Icon>
-										</button>
-									</span>
-								</template>
-							</div>
-						</div>
-					</NPopover>
-					<span v-if="thinkingPillLabel || isConfigured">
-						<span v-if="thinkingPillLabel" :title="`${thinkingPillLabel}`"
-							>{{ thinkingPillLabel.split(' ').pop()?.toLocaleUpperCase() }} ·
-						</span>
-						<span v-if="isConfigured" :class="thinkingPillLabel ? '' : 'ml-auto'">{{ activeModelLabel }}</span>
-						<span v-if="usageLabel" :title="usageTitle" :class="usageTextClass"> · {{ usageLabel }}</span>
-					</span>
-					<span v-else class="ml-auto">No model configured — open settings to choose one.</span>
-					<div class="shrink-0 self-end">
-						<NButton v-if="chat.sending.value" secondary @click="chat.stop()">Stop</NButton>
-						<NButton
-							v-else
-							type="primary"
-							title="Send"
-							aria-label="Send message"
-							:disabled="!input.trim()"
-							@click="send"
-						>
-							<template #icon>
-								<Icon size="16"><Send16Regular /></Icon>
+									<Icon size="16" class="shrink-0"><ChevronDown16Regular /></Icon>
+								</button>
 							</template>
-						</NButton>
+							<div
+								class="no-print flex max-h-64 min-w-64 flex-col gap-1 overflow-y-auto"
+								@click="sessionMenuOpen = false"
+							>
+								<button
+									type="button"
+									class="inline-flex w-full items-center justify-start gap-1 rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
+									:disabled="chat.sending.value"
+									@click="newSession"
+								>
+									<span class="inline-flex min-w-0 flex-1 items-center gap-1 truncate"
+										><Icon size="16"><Add16Regular /></Icon>New session</span
+									>
+								</button>
+								<div
+									v-for="s in sessions"
+									:key="s.id"
+									class="flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-left text-[13px] text-body transition hover:bg-neutral-tertiary"
+									:class="{ 'bg-neutral-tertiary': s.active }"
+									:title="s.title"
+								>
+									<span
+										v-if="renamingId === s.id"
+										class="flex min-w-0 flex-1 items-center gap-1"
+										@click.stop
+										@mousedown.stop
+									>
+										<NInput
+											v-model:value="renameDraft"
+											size="small"
+											:placeholder="s.title"
+											:maxlength="120"
+											autofocus
+											@keyup.enter="commitRenameOnEnter($event, s.id)"
+											@keyup.escape="renamingId = null"
+											@blur="commitRename(s.id)"
+										/>
+									</span>
+									<template v-else>
+										<button
+											type="button"
+											class="min-w-0 flex-1 flex-col items-start! truncate text-left!"
+											@click="selectSession(s.id)"
+										>
+											<span class="inline-flex items-center gap-1"
+												><Icon v-if="s.active" size="16" class="shrink-0"><Checkmark16Regular /></Icon
+												>{{ s.title }}</span
+											>
+											<span class="block truncate text-[11px] text-body-subtle">
+												{{ s.count }} msgs<span v-if="relativeTime(s.updatedAt)">
+													· {{ relativeTime(s.updatedAt) }}</span
+												>
+											</span>
+										</button>
+										<span class="flex shrink-0 gap-0.5">
+											<button
+												type="button"
+												class="rounded px-1 text-body-subtle hover:text-heading"
+												title="Rename session"
+												@click.stop="startRename(s.id)"
+												square
+											>
+												<Icon size="16"><Edit16Regular /></Icon>
+											</button>
+											<button
+												type="button"
+												class="rounded px-1 text-body-subtle hover:text-danger"
+												title="Delete session"
+												:disabled="chat.sending.value"
+												@click.stop="deleteSession(s.id)"
+												square
+											>
+												<Icon size="16"><Dismiss16Regular /></Icon>
+											</button>
+										</span>
+									</template>
+								</div>
+							</div>
+						</NPopover>
+						<span v-if="thinkingPillLabel || isConfigured">
+							<span v-if="thinkingPillLabel" :title="`${thinkingPillLabel}`"
+								>{{ thinkingPillLabel.split(' ').pop()?.toLocaleUpperCase() }} ·
+							</span>
+							<span v-if="isConfigured" :class="thinkingPillLabel ? '' : 'ml-auto'">{{ activeModelLabel }}</span>
+							<span v-if="usageLabel" :title="usageTitle" :class="usageTextClass"> · {{ usageLabel }}</span>
+						</span>
+						<span v-else class="ml-auto">No model configured — open settings to choose one.</span>
+						<div class="shrink-0 self-end">
+							<NButton v-if="chat.sending.value" secondary @click="chat.stop()">Stop</NButton>
+							<NButton
+								v-else
+								type="primary"
+								title="Send"
+								aria-label="Send message"
+								:disabled="!input.trim()"
+								@click="send"
+							>
+								<template #icon>
+									<Icon size="16"><Send16Regular /></Icon>
+								</template>
+							</NButton>
+						</div>
 					</div>
-				</div>
 
-				<div
-					v-if="isConfigured && usageFraction > 0 && contextWindowTokens > 0"
-					class="no-print h-1 overflow-hidden rounded-full bg-neutral-tertiary"
-					:title="usageTitle"
-					role="progressbar"
-					:aria-valuenow="Math.round(usageFraction * 100)"
-					aria-valuemin="0"
-					aria-valuemax="100"
-				>
 					<div
-						class="h-full rounded-full transition-all"
-						:class="usageBarClass"
-						:style="{ width: `${(Math.min(1, usageFraction) * 100).toFixed(1)}%` }"
-					/>
-				</div>
-
-				<div class="no-print flex gap-2">
-					<div class="min-w-0 flex-1">
-						<NInput
-							v-model:value="input"
-							type="textarea"
-							:autosize="{ minRows: 2, maxRows: 8 }"
-							placeholder="Ask the agent… (Enter to send)"
-							:disabled="chat.sending.value"
-							@keyup.enter.exact.prevent="sendOnEnter"
+						v-if="isConfigured && usageFraction > 0 && contextWindowTokens > 0"
+						class="no-print h-1 overflow-hidden rounded-full bg-neutral-tertiary"
+						:title="usageTitle"
+						role="progressbar"
+						:aria-valuenow="Math.round(usageFraction * 100)"
+						aria-valuemin="0"
+						aria-valuemax="100"
+					>
+						<div
+							class="h-full rounded-full transition-all"
+							:class="usageBarClass"
+							:style="{ width: `${(Math.min(1, usageFraction) * 100).toFixed(1)}%` }"
 						/>
 					</div>
+
+					<div class="no-print flex gap-2">
+						<div class="min-w-0 flex-1">
+							<NInput
+								v-model:value="input"
+								type="textarea"
+								:autosize="{ minRows: 2, maxRows: 8 }"
+								placeholder="Ask the agent… (Enter to send)"
+								:disabled="chat.sending.value"
+								@keyup.enter.exact.prevent="sendOnEnter"
+							/>
+						</div>
+					</div>
 				</div>
-			</div>
+			</template>
 		</template>
 	</div>
 </template>

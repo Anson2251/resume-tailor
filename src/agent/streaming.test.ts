@@ -6,7 +6,14 @@ import { DEFAULT_MODEL } from './models'
 import { blankResume } from '../data/resume'
 import { blankJob } from '../data/workspace'
 import type { JobMutations, PatchResult } from './tools'
-import { callWindowInputTokens, jdChangeNotice, jdFingerprint, useAgentChat } from './useAgentChat'
+import {
+	__resetAgentRunsForTests,
+	callWindowInputTokens,
+	getAgentRun,
+	jdChangeNotice,
+	jdFingerprint,
+	useAgentChat,
+} from './useAgentChat'
 import { activeConversation } from './conversations'
 import { toolArgsJson, toolResultJson } from './threads'
 import type { Job } from '../data/types'
@@ -144,6 +151,10 @@ function testMutate(seen: { overrides: [string, Record<string, string | boolean>
 
 beforeEach(() => {
 	vi.unstubAllGlobals()
+	// Runs outlive components now, so the registry must be cleared between
+	// tests: otherwise an idle Agent (and its timers) from one case could be
+	// reused by another.
+	__resetAgentRunsForTests()
 })
 
 it('streams a real pi-ai request with the keyring key', async () => {
@@ -890,4 +901,204 @@ it('resends edited user text as a derived sibling branch', async () => {
 	expect(texts).toContain('Edited wording')
 	expect(texts).toContain('Reply two.')
 	expect(JSON.stringify(requests[1].init.body)).toContain('Edited wording')
+})
+
+// --- Background-safe runs (0.3.0): the module registry outlives the panel ---
+
+/** Head of one controlled live turn: stream open + text block open. */
+const LIVE_TURN_START = [
+	'event: message_start',
+	'data: {"type":"message_start","message":{"id":"msg_live","type":"message","role":"assistant","content":[],"model":"claude-sonnet-4-5","stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}',
+	'',
+	'event: content_block_start',
+	'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
+].join('\n')
+
+/** Tail of one controlled live turn: close the turn and finish the response. */
+const LIVE_TURN_END = [
+	'event: content_block_stop',
+	'data: {"type":"content_block_stop","index":0}',
+	'',
+	'event: message_delta',
+	'data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":2}}',
+	'',
+	'event: message_stop',
+	'data: {"type":"message_stop"}',
+	'',
+].join('\n')
+
+/** One cumulative text delta for a controlled live turn. */
+function liveTextDelta(text: string): string {
+	return [
+		'event: content_block_delta',
+		`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":${JSON.stringify(text)}}}`,
+	].join('\n')
+}
+
+/** Feed SSE event strings into a controlled stream as one chunk. */
+function feed(controller: ReadableStreamDefaultController<Uint8Array>, ...events: string[]): void {
+	controller.enqueue(new TextEncoder().encode(events.map((event) => `${event}\n\n`).join('')))
+}
+
+/** A fetch whose single response body is a stream the test drives by hand. */
+function controlledFetch(): { controller: () => ReadableStreamDefaultController<Uint8Array>; close: () => void } {
+	let controller!: ReadableStreamDefaultController<Uint8Array>
+	const stream = new ReadableStream<Uint8Array>({ start: (c) => (controller = c) })
+	requests.length = 0
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (url: string, init: RequestInit) => {
+			requests.push({ url, init })
+			return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+		}),
+	)
+	return {
+		controller: () => controller,
+		close: () => controller.close(),
+	}
+}
+
+it('keeps a run alive when a second projection is created mid-stream', async () => {
+	// A pane/tab switch unmounts AgentPanel and recreates the projection. The
+	// run itself lives in the module registry, so the recreated projection must
+	// see the same in-flight state and the original send promise must settle.
+	const live = controlledFetch()
+	await setApiKey('anthropic', 'sk-test-key')
+	const master = blankResume()
+	const job = reactive(blankJob('Test job', master))
+	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
+	const mutate = testMutate(seen)
+	const opts = { systemPrompt: 'Test system prompt.' }
+	const first = useAgentChat(job, master, mutate, DEFAULT_MODEL, opts)
+
+	let completions = 0
+	const sending = first.send('Tailor me.').then(() => {
+		completions++
+	})
+	await vi.waitFor(() => expect(requests.length).toBe(1))
+	// Open the turn and stream content, but leave the run unfinished.
+	feed(live.controller(), LIVE_TURN_START, liveTextDelta('Tailored.'))
+	await vi.waitFor(() => expect(first.assistantStreaming.value).toBe(true))
+
+	// Remount: a fresh projection for the same job/model must project the same
+	// run instead of starting a second one.
+	const second = useAgentChat(job, master, mutate, DEFAULT_MODEL, opts)
+	expect(second.sending.value).toBe(true)
+	expect(second.assistantStreaming.value).toBe(true)
+	// The streamed text keeps landing in the transcript the new projection reads
+	// (the debounced display flush runs even without the original component).
+	await vi.waitFor(() => expect(second.messages.value.map((m) => m.text).join('\n')).toContain('Tailored.'))
+
+	feed(live.controller(), LIVE_TURN_END)
+	live.close()
+	await sending
+
+	// One run, one request, one resolution.
+	expect(completions).toBe(1)
+	expect(requests.length).toBe(1)
+	expect(second.sending.value).toBe(false)
+	expect(second.error.value).toBe(null)
+	expect(second.messages.value.map((m) => m.text)).toContain('Tailored.')
+})
+
+it('keeps a run writing to its own conversation when the job switches mid-run', async () => {
+	// The active conversation can move while a turn is streaming. The run stays
+	// bound to the conversation it was started for, while the projection
+	// immediately follows the newly active conversation.
+	const live = controlledFetch()
+	await setApiKey('anthropic', 'sk-test-key')
+	const master = blankResume()
+	const job = reactive(blankJob('Test job', master))
+	const firstId = job.activeConversationId ?? ''
+	expect(firstId).toBeTruthy()
+	const secondConvo = blankConversation()
+	job.conversations.push(secondConvo)
+	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
+	const mutate = testMutate(seen)
+	const opts = { systemPrompt: 'Test system prompt.' }
+	const chat = useAgentChat(job, master, mutate, DEFAULT_MODEL, opts)
+
+	const sending = chat.send('Stay in this conversation.')
+	await vi.waitFor(() => expect(requests.length).toBe(1))
+	feed(live.controller(), LIVE_TURN_START, liveTextDelta('Kept '))
+	await vi.waitFor(() => expect(chat.assistantStreaming.value).toBe(true))
+
+	// The background handle for the run we started, then switch sessions.
+	const background = getAgentRun(job, master, mutate, DEFAULT_MODEL, opts, firstId)
+	expect(background.conversationId).toBe(firstId)
+	expect(background.sending.value).toBe(true)
+	job.activeConversationId = secondConvo.id
+	await nextTick()
+
+	// The projection follows the new (empty) conversation…
+	expect(chat.messages.value).toEqual([])
+	expect(chat.sending.value).toBe(false)
+	expect(chat.assistantStreaming.value).toBe(false)
+	// …while the original run is untouched and still sending.
+	expect(background.sending.value).toBe(true)
+	expect(background.assistantStreaming.value).toBe(true)
+
+	// Finish the stream: the text lands in the first conversation, not the second.
+	feed(live.controller(), liveTextDelta('working.'), LIVE_TURN_END)
+	live.close()
+	await sending
+
+	const firstTexts = Object.values(activeConversation(job.conversations, firstId).thread.messages).map((m) => m.text)
+	expect(firstTexts).toContain('Stay in this conversation.')
+	expect(firstTexts).toContain('Kept working.')
+	const secondThread = activeConversation(job.conversations, secondConvo.id).thread
+	expect(Object.keys(secondThread.messages)).toHaveLength(0)
+
+	expect(background.sending.value).toBe(false)
+	expect(background.error.value).toBe(null)
+	expect(chat.sending.value).toBe(false)
+	expect(chat.messages.value).toEqual([])
+})
+
+it('starts and awaits a run from outside any component through getAgentRun', async () => {
+	mockFetch([textTurn('Done.')])
+	await setApiKey('anthropic', 'sk-test-key')
+	const master = blankResume()
+	const job = blankJob('Test job', master)
+	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
+	const opts = { systemPrompt: 'Test system prompt.' }
+
+	// No component, no mount: the run handle starts the whole run and awaits it.
+	const run = getAgentRun(job, master, testMutate(seen), DEFAULT_MODEL, opts, job.activeConversationId)
+	expect(run.sending.value).toBe(false)
+	await run.send('Tailor me.')
+	expect(run.error.value).toBe(null)
+	expect(run.sending.value).toBe(false)
+	expect(threadTexts(job)).toContain('Tailor me.')
+	expect(threadTexts(job)).toContain('Done.')
+
+	// A panel projecting the same conversation reuses that run's state.
+	const chat = useAgentChat(job, master, testMutate(seen), DEFAULT_MODEL, opts)
+	expect(chat.messages.value.map((m) => m.text)).toContain('Done.')
+	expect(chat.sending.value).toBe(false)
+})
+
+it('rehydrates a persisted conversation after the run registry is lost (app reload)', async () => {
+	// Runs are memory-only: after a reload the thread is persisted but no run
+	// exists, so a fresh run must replay the saved branch into its Agent.
+	mockFetch([textTurn('First reply.'), textTurn('Second reply.')])
+	await setApiKey('anthropic', 'sk-test-key')
+	const master = blankResume()
+	const job = blankJob('Test job', master)
+	const seen = { overrides: [] as [string, Record<string, string | boolean>][] }
+	const opts = { systemPrompt: 'Test system prompt.' }
+	const chat = useAgentChat(job, master, testMutate(seen), DEFAULT_MODEL, opts)
+	await chat.send('Hello')
+
+	// Simulate an app reload: the thread stays, the in-memory runs are gone.
+	__resetAgentRunsForTests()
+	const reloaded = useAgentChat(job, master, testMutate(seen), DEFAULT_MODEL, opts)
+	await reloaded.send('Follow up')
+
+	expect(requests.length).toBe(2)
+	const followUp = JSON.parse(String(requests[1].init.body))
+	const flat = JSON.stringify(followUp.messages)
+	expect(flat).toContain('Hello')
+	expect(flat).toContain('First reply.')
+	expect(flat).toContain('Follow up')
 })

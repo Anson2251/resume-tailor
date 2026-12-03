@@ -68,6 +68,7 @@ import { useTheme } from './theme/useTheme'
 import { FAIR_USE_BODY, FAIR_USE_TITLE } from './data/fairUse'
 import { migrateWebLegacy } from './data/store/migrate'
 import { buildExportZip, parseImportBytes } from './data/transfer'
+import { startInitialTailoring } from './agent/initialTailoring'
 import type { Job } from './data/types'
 
 const { workspace, activeJob, activeProfile, undoSnapshot } = useWorkspace()
@@ -214,13 +215,6 @@ function setPreviewTab(which: 'a' | 'b', tab: PreviewTab): void {
 	)
 	previewTabA.value = nextA
 	previewTabB.value = nextB
-}
-
-/** Deep-link a preview document into whichever pane already previews, else pane A. */
-function openPreview(doc: 'resume' | 'letter'): void {
-	const which: 'a' | 'b' = paneA.value === 'preview' ? 'a' : paneB.value === 'preview' ? 'b' : 'a'
-	setPane(which, 'preview')
-	setPreviewTab(which, doc)
 }
 
 /** Jump to the letter for review: prefer the preview tab, else open the letter form. */
@@ -423,12 +417,22 @@ function createJob(payload: NewJobPayload) {
 			source: { kind: 'pasted', filename: '(pasted text)', pageCount: 0, pdfRefId: '' },
 		}).then((res) => {
 			if (res.error) void notifyDialog({ title: 'Could not attach JD', body: res.error })
-			else if (res.warning) void notifyDialog({ title: 'JD attached with a warning', body: res.warning })
+			else {
+				if (res.warning) void notifyDialog({ title: 'JD attached with a warning', body: res.warning })
+				void startInitialTailoring(job).then((started) => {
+					if (started) revealAgentPane()
+				})
+			}
 		})
 	} else if (payload.file) {
 		void attachJdPdf(job, payload.file).then((res) => {
 			if (res.error) void notifyDialog({ title: 'Could not attach JD', body: res.error })
-			else if (res.warning) void notifyDialog({ title: 'JD attached with a warning', body: res.warning })
+			else {
+				if (res.warning) void notifyDialog({ title: 'JD attached with a warning', body: res.warning })
+				void startInitialTailoring(job).then((started) => {
+					if (started) revealAgentPane()
+				})
+			}
 		})
 	}
 }
@@ -452,6 +456,13 @@ function duplicateJob(id: string) {
 			}
 		})
 	}
+}
+
+/** The unattended first pass is only visible in the Agent pane. */
+function revealAgentPane(): void {
+	if (paneA.value === 'agent' || paneB.value === 'agent') return
+	if (paneA.value === 'form') setPane('b', 'agent')
+	else setPane('a', 'agent')
 }
 
 function updateJob(payload: { id: string; name: string; company: string; role: string }): void {
@@ -1123,7 +1134,6 @@ onMounted(async () => {
 						@open-settings="settingsOpen = true"
 						@open-jd="setPane('a', 'jdpdf')"
 						@open-letter="revealLetter('a')"
-						@open-preview="openPreview"
 					/>
 					<div
 						v-else-if="paneA === 'letter'"
@@ -1250,7 +1260,6 @@ onMounted(async () => {
 						@open-settings="settingsOpen = true"
 						@open-jd="setPane('b', 'jdpdf')"
 						@open-letter="revealLetter('b')"
-						@open-preview="openPreview"
 					/>
 					<div
 						v-else-if="paneB === 'letter'"

@@ -8,15 +8,14 @@ function newJob(): Job {
 	return blankJob('Acme — Engineer', blankResume())
 }
 
-describe('tailoring progress', () => {
+describe('initial tailoring progress', () => {
 	it('starts a fresh job with nothing done', () => {
 		const progress = tailoringProgress(newJob())
 		expect(progress.applies).toBe(true)
-		expect(progress.total).toBe(5)
+		expect(progress.total).toBe(4)
 		expect(progress.done).toBe(0)
-		expect(progress.canSettle).toBe(false)
-		expect(progress.stages.map((s) => s.done)).toEqual([false, false, false, false, false])
-		expect(progress.summary).toBe('Tailoring: no JD · not analyzed · no edits · no letter · not ready')
+		expect(progress.stages.map((s) => s.done)).toEqual([false, false, false, false])
+		expect(progress.summary).toBe('Tailoring: no JD · not analyzed · no edits · no letter')
 	})
 
 	it('does not read prefilled title and summary as progress', () => {
@@ -27,40 +26,37 @@ describe('tailoring progress', () => {
 	})
 
 	it('derives every stage from the job state', () => {
-		const job = blankJob('Job', blankResume())
+		const job = newJob()
 		job.jobDescription = 'We need Vue.'
-		job.workflow = { analyzed: true, analyzedBy: 'user', ready: false }
+		job.workflow = { analyzed: true, analyzedBy: 'user' }
 		job.overrides = { item: { role: 'Tailored' } }
 		job.letter.body = 'Dear team,'
 		const progress = tailoringProgress(job)
-		expect(progress.stages.map((s) => s.done)).toEqual([true, true, true, true, false])
+		expect(progress.stages.map((s) => s.done)).toEqual([true, true, true, true])
 		expect(progress.done).toBe(4)
-		expect(progress.canSettle).toBe(true)
 		expect(progress.stages.find((s) => s.id === 'analyzed')?.detail).toBe('marked by you')
-		expect(progress.summary).toBe('Tailoring: JD attached · analyzed by you · 1 override · letter drafted · not ready')
+		expect(progress.summary).toBe('Tailoring: JD attached · analyzed by you · 1 override · letter drafted')
 	})
 
 	it('labels provenance and never guesses who analyzed', () => {
 		const mira = newJob()
 		mira.jobDescription = 'JD'
-		mira.workflow = { analyzed: true, analyzedBy: 'mira', ready: false }
+		mira.workflow = { analyzed: true, analyzedBy: 'mira' }
 		expect(tailoringProgress(mira).stages.find((s) => s.id === 'analyzed')?.detail).toBe('marked by Mira')
 
 		const stale = newJob()
 		stale.jobDescription = 'JD'
-		stale.workflow = { analyzed: false, analyzedBy: 'user', ready: false }
+		stale.workflow = { analyzed: false, analyzedBy: 'user' }
 		expect(tailoringProgress(stale).stages.find((s) => s.id === 'analyzed')?.done).toBe(false)
 		expect(tailoringProgress(stale).summary).toContain('not analyzed')
 	})
 
-	it('counts overrides and reports ready', () => {
+	it('counts overrides', () => {
 		const job = newJob()
 		job.jobDescription = 'JD'
 		job.overrides = { a: { role: 'x' }, b: { role: 'y' }, c: { role: 'z' } }
-		job.workflow = { analyzed: true, analyzedBy: 'mira', ready: true }
-		expect(tailoringProgress(job).summary).toBe(
-			'Tailoring: JD attached · analyzed by Mira · 3 overrides · no letter · ready',
-		)
+		job.workflow = { analyzed: true, analyzedBy: 'mira' }
+		expect(tailoringProgress(job).summary).toBe('Tailoring: JD attached · analyzed by Mira · 3 overrides · no letter')
 	})
 
 	it('does not apply to Master', () => {

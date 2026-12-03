@@ -1,4 +1,4 @@
-import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
+import { computed, effectScope, ref, watch, type EffectScope, type Ref } from 'vue'
 import { contentText, type Message } from '@earendil-works/pi-ai'
 import { Agent, type AgentMessage, type ThinkingLevel } from '@earendil-works/pi-agent-core'
 import type { Job, MasterResume } from '../data/types'
@@ -384,19 +384,82 @@ export function truncateTranscript(msgs: AgentMessage[], budgetChars: number): A
 	return [...head, ...kept]
 }
 
-/** Chat composable bound to one Job's persisted thread. */
+/**
+ * Options for one chat run. They are part of the run key: a different system
+ * prompt or reasoning effort is a different run even for the same conversation.
+ */
 export interface AgentChatOptions {
 	systemPrompt?: string
 	thinkingLevel?: ThinkingLevel
 }
 
-export function useAgentChat(
+/**
+ * Handle to one background chat run, for callers outside any component (the
+ * auto-tailoring service starts and awaits runs through this). `send` resolves
+ * when the whole run — every tool round — has finished.
+ */
+export interface AgentRunHandle {
+	conversationId: string
+	sending: Ref<boolean>
+	error: Ref<string | null>
+	assistantStreaming: Ref<boolean>
+	send: (text: string) => Promise<void>
+	stop: () => void
+}
+
+/**
+ * A run owns everything one streaming turn needs: its conversation binding, the
+ * reactive state the panel projects, the Agent instance, display-flush timers,
+ * and the run methods. Runs live in the module registry below, created inside
+ * detached effect scopes, so unmounting a panel neither stops nor forgets them.
+ */
+interface AgentRun {
+	conversationId: string
+	conversation: Conversation
+	key: string
+	sending: Ref<boolean>
+	draftId: Ref<string | null>
+	error: Ref<string | null>
+	lastUsage: Ref<TurnUsage | null>
+	assistantStreaming: Ref<boolean>
+	send: (text: string) => Promise<void>
+	stop: () => void
+	retry: () => Promise<void>
+	regenerate: (assistantId: string) => Promise<void>
+	resendEdited: (userId: string, text: string) => Promise<void>
+	dispose: () => void
+}
+
+/**
+ * Module-level run registry, keyed by conversation + model + reasoning effort +
+ * system prompt. The same conversation projected in two places shares one run;
+ * different conversations run independently.
+ */
+const agentRuns = new Map<string, AgentRun>()
+
+function agentRunKey(conversationId: string, model: ModelChoice, opts: AgentChatOptions): string {
+	return `${conversationId}|${model.provider}/${model.id}|${opts.thinkingLevel ?? 'off'}|${opts.systemPrompt ?? ''}`
+}
+
+/**
+ * Build one run inside a DETACHED effect scope. Scope-bound computeds and
+ * watchers keep working after the component that first asked for the run
+ * unmounts — that is what lets a stream finish in the background and keeps its
+ * display-flush timer alive. The run is bound to ONE conversation at creation:
+ * `job.activeConversationId` may move to another session while it streams, but
+ * every read and write below keeps targeting the conversation it was started
+ * for.
+ */
+function createAgentRun(
 	job: Job,
 	master: MasterResume,
 	mutate: JobMutations,
-	model: ModelChoice = DEFAULT_MODEL,
-	opts: AgentChatOptions = {},
-) {
+	model: ModelChoice,
+	opts: AgentChatOptions,
+	conversation: Conversation,
+	key: string,
+	scope: EffectScope,
+): AgentRun {
 	const sending = ref(false)
 	const draftId = ref<string | null>(null)
 	const error = ref<string | null>(null)
@@ -430,12 +493,12 @@ export function useAgentChat(
 			displayFlushTimer = null
 		}
 		if (pendingText) {
-			const node = convo.value.thread.messages[pendingText.turnId]
+			const node = conversation.thread.messages[pendingText.turnId]
 			if (node && node.role === 'assistant' && pendingText.text) node.text = pendingText.text
 			pendingText = null
 		}
 		if (pendingReasoning) {
-			const node = convo.value.thread.messages[pendingReasoning.turnId]
+			const node = conversation.thread.messages[pendingReasoning.turnId]
 			if (node && node.role === 'assistant' && pendingReasoning.reasoning.trim())
 				node.reasoning = truncateDisplay(pendingReasoning.reasoning, REASONING_DISPLAY_CHARS)
 			pendingReasoning = null
@@ -450,52 +513,15 @@ export function useAgentChat(
 		}, TEXT_FLUSH_MS)
 	}
 
-	if (getCurrentScope()) {
-		onScopeDispose(() => {
-			if (displayFlushTimer !== null) clearTimeout(displayFlushTimer)
-			displayFlushTimer = null
-		})
-	}
-
 	const basePrompt = computed(() => resolveSystemPrompt(opts.systemPrompt?.trim() || loadAgentSettings().systemPrompt))
 	// History budget comes from the pi-ai SDK's per-model context window
-	// (tokens → chars); the panel remounts on model change (App agentKey)
-	// so a switch picks up the new model's budget automatically.
+	// (tokens → chars). A model switch lands in a different run, so this budget
+	// always matches the run's model.
 	const contextChars = contextCharsFor(model.provider, model.id)
 
-	// Session binding (wisp-pro parity): the live transcript follows the
-	// job's active conversation; switching sessions replays that session's
-	// branch instead of a stale transcript.
-	const convo = computed<Conversation>(() => activeConversation(job.conversations, job.activeConversationId))
-
-	const activeLeafId = computed(() => getDefaultLeaf(convo.value.thread))
-	const messages = computed(() => (activeLeafId.value ? getPathTo(convo.value.thread, activeLeafId.value) : []))
-	const siblingInfo = computed(() => {
-		const leaf = activeLeafId.value
-		if (!leaf) return null
-		const parent = getParent(convo.value.thread, leaf)
-		if (!parent) return null
-		const siblings = getChildren(convo.value.thread, parent)
-		return { index: siblings.indexOf(leaf), total: siblings.length }
-	})
+	const activeLeafId = computed(() => getDefaultLeaf(conversation.thread))
 
 	const buildSystemPrompt = (): string => composeSystemPrompt(basePrompt.value, job, master)
-
-	/**
-	 * Rough input-token estimate for the live transcript (chars/4), shown
-	 * until the API reports real usage. Includes the system prompt plus the
-	 * visible branch's text, reasoning, and tool args/results.
-	 */
-	const estimatedInputTokens = computed(() => {
-		let chars = buildSystemPrompt().length
-		for (const msg of messages.value) {
-			chars += msg.text.length + (msg.reasoning?.length ?? 0)
-			for (const call of msg.toolCalls ?? []) {
-				chars += (call.args?.length ?? 0) + (call.result?.length ?? 0)
-			}
-		}
-		return Math.max(1, Math.ceil(chars / CHARS_PER_TOKEN))
-	})
 
 	// The assistant node of the current turn being streamed. A run produces
 	// one node per assistant turn (wisp-pro parity: a new message per tool
@@ -511,13 +537,13 @@ export function useAgentChat(
 			// request, including post-tool follow-ups.
 			thinkingLevel: opts.thinkingLevel ?? 'off',
 			tools: agentToolsFor(job, master, mutate),
-			messages: threadToTranscript(convo.value.thread, getDefaultLeaf(convo.value.thread), model),
+			messages: threadToTranscript(conversation.thread, getDefaultLeaf(conversation.thread), model),
 		},
 		streamFn,
 		// opencode providers require an `x-opencode-session` routing header;
-		// pi-ai derives it from `sessionId`, so bind it to the active
-		// conversation (kept in sync on switches below).
-		sessionId: convo.value.id,
+		// pi-ai derives it from `sessionId`, so bind it to this run's
+		// conversation (a run never switches sessions).
+		sessionId: conversation.id,
 		getApiKey: async (provider: string) => (await getApiKey(provider)) ?? undefined,
 		convertToLlm: (msgs: AgentMessage[]) =>
 			msgs.flatMap((m) => {
@@ -563,9 +589,9 @@ export function useAgentChat(
 		lastJdPrint = jdFingerprint(job)
 		if (!notice) return
 		pushMessage(
-			convo.value,
+			conversation,
 			{ id: uid(), role: 'user', text: notice, timestamp: Date.now() },
-			getDefaultLeaf(convo.value.thread),
+			getDefaultLeaf(conversation.thread),
 		)
 		agent.state.messages = [
 			...agent.state.messages,
@@ -580,24 +606,25 @@ export function useAgentChat(
 		agent.state.messages = [...head, ...threadToTranscript(thread, leafId, model)]
 	}
 
-	// Branch navigation (sibling cycling, conversation picker, clear) edits the
-	// persisted thread outside this composable — replay it when idle so the next
-	// request sees the selected branch instead of a stale transcript. Session
-	// switches replay the newly active conversation's thread the same way.
-	watch([activeLeafId, () => job.activeConversationId], ([leaf]) => {
-		agent.sessionId = convo.value.id
+	// Branch navigation (sibling cycling, clear) edits this conversation's
+	// persisted thread outside the run — replay it when idle so the next request
+	// sees the selected branch instead of a stale transcript. Only this run's
+	// own conversation is watched: switching the job's active conversation must
+	// never pull a background run's transcript elsewhere.
+	watch(activeLeafId, (leaf) => {
+		agent.sessionId = conversation.id
 		// A new branch means new accounting: drop the reported number so the
 		// panel falls back to estimating the selected branch's transcript.
 		lastUsage.value = null
-		if (!sending.value) syncTranscript(convo.value.thread, leaf)
+		if (!sending.value) syncTranscript(conversation.thread, leaf)
 	})
 
-	agent.subscribe((event) => {
+	const unsubscribe = agent.subscribe((event) => {
 		// Only assistant turns belong in the draft nodes: the loop also
 		// emits message_start/message_end for the echoed user message (and
 		// tool results), which must neither create turns nor release the
 		// run — the run is released once the whole run ends.
-		const thread = convo.value.thread
+		const thread = conversation.thread
 		/** The turn node chunks and tool activity belong to. */
 		const currentTurn = (): ChatMsg | undefined => {
 			const id = runTurnId ?? draftId.value
@@ -655,7 +682,7 @@ export function useAgentChat(
 			if (turn.text || turn.reasoning || turn.toolCalls?.length) {
 				const nextId = uid()
 				pushMessage(
-					convo.value,
+					conversation,
 					{ id: nextId, role: 'assistant', text: '', timestamp: Date.now() },
 					getDefaultLeaf(thread),
 				)
@@ -733,7 +760,7 @@ export function useAgentChat(
 			) {
 				removeMessage(thread, lastId as string)
 			}
-			touchConversation(convo.value)
+			touchConversation(conversation)
 			draftId.value = null
 			runTurnId = null
 			sending.value = false
@@ -767,10 +794,10 @@ export function useAgentChat(
 		sending.value = true
 		assistantStreaming.value = false
 		const now = Date.now()
-		const thread = convo.value.thread
-		pushMessage(convo.value, { id: uid(), role: 'user', text, timestamp: now }, getDefaultLeaf(thread))
+		const thread = conversation.thread
+		pushMessage(conversation, { id: uid(), role: 'user', text, timestamp: now }, getDefaultLeaf(thread))
 		const assistantId = uid()
-		pushMessage(convo.value, { id: assistantId, role: 'assistant', text: '', timestamp: now }, getDefaultLeaf(thread))
+		pushMessage(conversation, { id: assistantId, role: 'assistant', text: '', timestamp: now }, getDefaultLeaf(thread))
 		draftId.value = assistantId
 		runTurnId = assistantId
 		try {
@@ -792,7 +819,7 @@ export function useAgentChat(
 	}
 
 	async function retry(): Promise<void> {
-		const thread = convo.value.thread
+		const thread = conversation.thread
 		const leaf = getDefaultLeaf(thread)
 		if (!leaf || sending.value) return
 		const lastUser = [...getPathTo(thread, leaf)].reverse().find((m) => m.role === 'user')
@@ -811,7 +838,7 @@ export function useAgentChat(
 	 * is unknown.
 	 */
 	async function regenerate(assistantId: string): Promise<void> {
-		const thread = convo.value.thread
+		const thread = conversation.thread
 		const target = thread.messages[assistantId]
 		if (!target || sending.value) return
 		if (target.role !== 'assistant') return
@@ -829,7 +856,7 @@ export function useAgentChat(
 	 * branch (the original subtree is kept) and is sent immediately.
 	 */
 	async function resendEdited(userId: string, text: string): Promise<void> {
-		const thread = convo.value.thread
+		const thread = conversation.thread
 		const clean = text.trim()
 		if (!clean || !thread.messages[userId] || sending.value) return
 		const parent = getParent(thread, userId)
@@ -844,7 +871,7 @@ export function useAgentChat(
 		userText: string,
 		newUser?: { id: string; text: string },
 	): Promise<void> {
-		const thread = convo.value.thread
+		const thread = conversation.thread
 		error.value = null
 		if (!ensureConfigured()) return
 		refreshSystemPrompt()
@@ -858,10 +885,10 @@ export function useAgentChat(
 		assistantStreaming.value = false
 		const draftParent = newUser ? newUser.id : parent
 		if (newUser) {
-			pushMessage(convo.value, { id: newUser.id, role: 'user', text: newUser.text, timestamp: Date.now() }, parent)
+			pushMessage(conversation, { id: newUser.id, role: 'user', text: newUser.text, timestamp: Date.now() }, parent)
 		}
 		const assistantId = uid()
-		pushMessage(convo.value, { id: assistantId, role: 'assistant', text: '', timestamp: Date.now() }, draftParent)
+		pushMessage(conversation, { id: assistantId, role: 'assistant', text: '', timestamp: Date.now() }, draftParent)
 		draftId.value = assistantId
 		runTurnId = assistantId
 		try {
@@ -889,6 +916,133 @@ export function useAgentChat(
 		assistantStreaming.value = false
 	}
 
+	/**
+	 * Detach this run for good: stop reacting to the agent, abort an in-flight
+	 * request, drop the display-flush timer, and stop the detached scope that
+	 * owns the run's computeds/watcher. Only the test reset calls this.
+	 */
+	function dispose(): void {
+		unsubscribe()
+		agent.abort()
+		if (displayFlushTimer !== null) clearTimeout(displayFlushTimer)
+		displayFlushTimer = null
+		pendingText = null
+		pendingReasoning = null
+		scope.stop()
+	}
+
+	return {
+		conversationId: conversation.id,
+		conversation,
+		key,
+		sending,
+		draftId,
+		error,
+		lastUsage,
+		assistantStreaming,
+		send,
+		stop,
+		retry,
+		regenerate,
+		resendEdited,
+		dispose,
+	}
+}
+
+/**
+ * Resolve (or create) the run for one conversation. Runs are keyed by the
+ * conversation they were created for plus the model/options that shape their
+ * Agent, so repeated projections of the same conversation reuse the same run
+ * and a new conversation gets its own.
+ */
+function runForConversation(
+	job: Job,
+	master: MasterResume,
+	mutate: JobMutations,
+	model: ModelChoice,
+	opts: AgentChatOptions,
+	conversation: Conversation,
+): AgentRun {
+	const key = agentRunKey(conversation.id, model, opts)
+	const existing = agentRuns.get(key)
+	if (existing) return existing
+	const scope = effectScope(true)
+	try {
+		const run = scope.run(() => createAgentRun(job, master, mutate, model, opts, conversation, key, scope))
+		if (!run) throw new Error('Failed to create agent run')
+		agentRuns.set(key, run)
+		return run
+	} catch (error) {
+		scope.stop()
+		throw error
+	}
+}
+
+/**
+ * Vue projection of the module-level runs. The panel can unmount at any time
+ * (pane/tab switch) while a run keeps streaming; when it comes back, the same
+ * run is projected again. `messages`/`siblingInfo`/`estimatedInputTokens`
+ * follow the job's currently active conversation, while the per-run state
+ * (`sending`, `error`, `draftId`, `lastUsage`, `assistantStreaming`) is a
+ * computed ref onto that conversation's run — computed refs (not bare refs) so
+ * a conversation switch re-targets them without a remount and `.value` still
+ * works in templates.
+ */
+export function useAgentChat(
+	job: Job,
+	master: MasterResume,
+	mutate: JobMutations,
+	model: ModelChoice = DEFAULT_MODEL,
+	opts: AgentChatOptions = {},
+) {
+	const conversation = computed(() => activeConversation(job.conversations, job.activeConversationId))
+	// Run lookup is lazy (the panel's first template read creates it) and
+	// re-targets when the job's active conversation changes.
+	const run = computed(() => runForConversation(job, master, mutate, model, opts, conversation.value))
+
+	const activeLeafId = computed(() => getDefaultLeaf(conversation.value.thread))
+	const messages = computed(() => (activeLeafId.value ? getPathTo(conversation.value.thread, activeLeafId.value) : []))
+	const siblingInfo = computed(() => {
+		const leaf = activeLeafId.value
+		if (!leaf) return null
+		const parent = getParent(conversation.value.thread, leaf)
+		if (!parent) return null
+		const siblings = getChildren(conversation.value.thread, parent)
+		return { index: siblings.indexOf(leaf), total: siblings.length }
+	})
+
+	const basePrompt = computed(() => resolveSystemPrompt(opts.systemPrompt?.trim() || loadAgentSettings().systemPrompt))
+
+	/**
+	 * Rough input-token estimate for the live transcript (chars/4), shown
+	 * until the API reports real usage. Includes the system prompt plus the
+	 * visible branch's text, reasoning, and tool args/results.
+	 */
+	const estimatedInputTokens = computed(() => {
+		let chars = composeSystemPrompt(basePrompt.value, job, master).length
+		for (const msg of messages.value) {
+			chars += msg.text.length + (msg.reasoning?.length ?? 0)
+			for (const call of msg.toolCalls ?? []) {
+				chars += (call.args?.length ?? 0) + (call.result?.length ?? 0)
+			}
+		}
+		return Math.max(1, Math.ceil(chars / CHARS_PER_TOKEN))
+	})
+
+	const sending = computed(() => run.value.sending.value)
+	const assistantStreaming = computed(() => run.value.assistantStreaming.value)
+	const error = computed(() => run.value.error.value)
+	const draftId = computed(() => run.value.draftId.value)
+	const lastUsage = computed(() => run.value.lastUsage.value)
+
+	// Methods act through the run for whichever conversation is active when the
+	// call is made; an earlier run on another conversation keeps running.
+	const send = (text: string): Promise<void> => run.value.send(text)
+	const stop = (): void => run.value.stop()
+	const retry = (): Promise<void> => run.value.retry()
+	const regenerate = (assistantId: string): Promise<void> => run.value.regenerate(assistantId)
+	const resendEdited = (userId: string, text: string): Promise<void> => run.value.resendEdited(userId, text)
+
 	return {
 		messages,
 		sending,
@@ -904,4 +1058,47 @@ export function useAgentChat(
 		regenerate,
 		resendEdited,
 	}
+}
+
+/**
+ * Start and await a chat run from outside any component (e.g. the
+ * auto-tailoring service). The handle exposes the live run refs plus
+ * `send`/`stop`; `send` resolves when the whole run (all tool rounds) finishes.
+ * A null/unknown conversation id falls back to the job's active conversation,
+ * and repeated calls for the same conversation + model + options reuse the
+ * same run — so an external caller and a mounted panel share one run.
+ */
+export function getAgentRun(
+	job: Job,
+	master: MasterResume,
+	mutate: JobMutations,
+	model: ModelChoice,
+	opts: AgentChatOptions,
+	conversationId: string | null,
+): AgentRunHandle {
+	const conversation = activeConversation(job.conversations, conversationId)
+	const run = runForConversation(job, master, mutate, model, opts, conversation)
+	return {
+		conversationId: run.conversationId,
+		sending: run.sending,
+		error: run.error,
+		assistantStreaming: run.assistantStreaming,
+		send: run.send,
+		stop: run.stop,
+	}
+}
+
+/**
+ * Test isolation: clear the registry, aborting in-flight runs and stopping
+ * their detached scopes (which would otherwise outlive every test).
+ */
+export function __resetAgentRunsForTests(): void {
+	for (const run of agentRuns.values()) {
+		try {
+			run.dispose()
+		} catch {
+			/* a failed abort must not block the rest of the reset */
+		}
+	}
+	agentRuns.clear()
 }

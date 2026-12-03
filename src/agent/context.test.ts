@@ -31,11 +31,11 @@ describe('job context grounding', () => {
 		const master = blankResume()
 		const job = blankJob('Acme job', master)
 		job.jobDescription = 'We need Vue.'
-		job.workflow = { analyzed: true, analyzedBy: 'user', ready: false }
+		job.workflow = { analyzed: true, analyzedBy: 'user' }
 		job.overrides = { item: { role: 'Tailored' } }
 		job.letter.body = 'Dear team,'
 		expect(buildJobContext(job, master)).toContain(
-			'Tailoring: JD attached · analyzed by you · 1 override · letter drafted · not ready',
+			'Tailoring: JD attached · analyzed by you · 1 override · letter drafted',
 		)
 
 		const masterJob = blankJob('Master', master, { isMaster: true })

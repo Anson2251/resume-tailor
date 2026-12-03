@@ -140,7 +140,7 @@ export async function setJdContent(job: Job, content: JdContent, store: Store = 
 
 	// A different posting invalidates the explicit workflow declarations below.
 	const beforePrint = jdFingerprint(job)
-	const hadDeclarations = job.workflow?.analyzed === true || job.workflow?.ready === true
+	const hadDeclarations = job.workflow?.analyzed === true
 	const previousPdfRef = job.jdSource?.pdfRefId || ''
 	const { source } = content
 	job.jobDescription = text
@@ -157,7 +157,7 @@ export async function setJdContent(job: Job, content: JdContent, store: Store = 
 	let notice: string | undefined
 	if (jdFingerprint(job) !== beforePrint) {
 		// Declarations reset; the user's overrides and letter body are kept.
-		job.workflow = { analyzed: false, analyzedBy: null, ready: false }
+		job.workflow = { analyzed: false, analyzedBy: null }
 		if (hadDeclarations) notice = 'Posting changed — re-check before exporting.'
 	}
 

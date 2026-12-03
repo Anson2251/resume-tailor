@@ -1,12 +1,12 @@
 import type { Job } from './types'
 
 /**
- * Tailoring progress (0.3.0 §6). Stages are derived per render; only stage 2
- * (`analyzed`) and stage 5 (`ready`) are persisted flags, both explicit
- * declarations — never inferred signals. Master profiles have no workflow.
+ * Initial-tailoring progress (0.3.0 §6). Stages are derived per render from job
+ * state; only `analyzed` is a persisted declaration. Master profiles have no
+ * initial run.
  */
 
-export type TailoringStageId = 'jd' | 'analyzed' | 'tailored' | 'letter' | 'ready'
+export type TailoringStageId = 'jd' | 'analyzed' | 'tailored' | 'letter'
 
 export interface TailoringStage {
 	id: TailoringStageId
@@ -22,8 +22,6 @@ export interface TailoringProgress {
 	stages: TailoringStage[]
 	done: number
 	total: number
-	/** Stages 1–4 green: only the explicit "Mark ready" step is left. */
-	canSettle: boolean
 	/** One-line summary embedded in Mira's job context. */
 	summary: string
 }
@@ -37,7 +35,6 @@ export function tailoringProgress(job: Job): TailoringProgress {
 	const overrides = Object.keys(job.overrides || {}).length
 	const tailored = overrides > 0
 	const letter = !!job.letter?.body?.trim()
-	const ready = job.workflow?.ready === true
 
 	const stages: TailoringStage[] = [
 		{
@@ -64,12 +61,6 @@ export function tailoringProgress(job: Job): TailoringProgress {
 			detail: letter ? 'drafted' : 'not drafted',
 			done: letter,
 		},
-		{
-			id: 'ready',
-			label: 'Done',
-			detail: ready ? 'ready to export' : 'not ready',
-			done: ready,
-		},
 	]
 
 	const done = stages.filter((stage) => stage.done).length
@@ -78,7 +69,6 @@ export function tailoringProgress(job: Job): TailoringProgress {
 		analyzed ? (analyzedBy === 'mira' ? 'analyzed by Mira' : 'analyzed by you') : 'not analyzed',
 		tailored ? plural(overrides, 'override', 'overrides') : 'no edits',
 		letter ? 'letter drafted' : 'no letter',
-		ready ? 'ready' : 'not ready',
 	].join(' · ')}`
 
 	return {
@@ -86,7 +76,6 @@ export function tailoringProgress(job: Job): TailoringProgress {
 		stages,
 		done,
 		total: stages.length,
-		canSettle: stages.slice(0, 4).every((stage) => stage.done),
 		summary,
 	}
 }

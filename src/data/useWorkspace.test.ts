@@ -11,7 +11,6 @@ import {
 	findItemList,
 	jobMutations,
 	markJobAnalyzed,
-	markJobReady,
 	markWorkspaceLoaded,
 	onUndoExpired,
 	persistWorkspaceNow,
@@ -290,15 +289,13 @@ describe('agent write surface', () => {
 		expect(m.deleteNote(first.id)).toBe(false)
 	})
 
-	it('records analysis provenance and readiness explicitly', () => {
+	it('records analysis provenance explicitly', () => {
 		const job = createJob({ company: 'Acme', role: 'Engineer' })
-		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null })
 		markJobAnalyzed(job, 'user')
-		expect(job.workflow).toEqual({ analyzed: true, analyzedBy: 'user', ready: false })
+		expect(job.workflow).toEqual({ analyzed: true, analyzedBy: 'user' })
 		markJobAnalyzed(job, 'mira')
 		expect(job.workflow.analyzedBy).toBe('mira')
-		markJobReady(job)
-		expect(job.workflow.ready).toBe(true)
 	})
 
 	it('exposes addItem through the mutation surface', () => {
