@@ -54,7 +54,7 @@ No accounts, no duplicated content — and your workspace stays local except for
 ### 🤖 Mira — agent-assisted tailoring
 
 - **Per-job chat.** Each job has its own threaded conversations with Mira: send, stop, retry, regenerate any reply, edit-and-resend, and switch branches — the thread is saved with the job.
-- **Attach the JD once.** Drop the posting PDF into the JD pane; Mira reads the extracted text and grounds every suggestion in it. No JD attached → she says so and gives only generic help.
+- **Attach the JD once.** Drop the posting PDF into the JD pane, or paste the posting text (with an optional URL); Mira reads it and grounds every suggestion in it. No JD attached → she says so and gives only generic help.
 - **She edits through tools, not guesses.** Bullet rewrites, title/summary, cover-letter body and fields, and visibility changes land as the same overrides you'd make by hand — with a confirm step before hiding a lot at once. Reads and coaching stay available on Master; tailoring writes refuse there and point you at a job.
 - **Guided by manuals.** Mira pulls in focused guidance on demand: cover-letter craft, the app's own mechanics, brainstorming when your resume is thin, the answer-sheet method for students/new grads, and humanizer prose polish that removes AI writing tells.
 - **Honest by design.** She asks for true facts before drafting, never invents employers, metrics, or skills, mirrors the posting's language, and flags JD requirements you don't yet meet. See [Fair use](#fair-use).
@@ -193,7 +193,7 @@ src/
     AppSplash.vue         # in-app loading state while the workspace file is read
     JobList.vue           # job rail: Master pinned + jobs + new/duplicate/rename/delete
     AgentPanel.vue        # Mira chat: JD header, thread + siblings, composer, tool cards
-    JDViewer.vue          # attached JD PDF viewer
+    JDViewer.vue          # JD pane: PDF viewer or pasted text, upload + paste box
     CoverLetterForm.vue   # structured letter fields (recipient, Re line, body, sign-off, date)
     LetterPreview.vue     # A4 letter preview with independent style popover
     ResumeForm.vue        # the editing form (copy-on-write content fields)
@@ -222,7 +222,7 @@ The app keeps a single workspace, persisted as `{ version, master, jobs, activeJ
   - `view: { experience: [id, …], projects: […], education: […], skills: […], custom: { [sectionId]: [id, …] } }` — an ordered list of the ids **shown** on that job (array order = display order; ids not listed are hidden). User-created sections keep their own id lists under `view.custom`.
   - `overrides: { [itemId]: { field: value, … } }` — copy-on-write per-item field overrides (e.g. rewritten bullets). Applied on top of the master item when rendering.
   - `title` / `summary` — the tailoring fields for that target role.
-  - `company` / `jobTitleTarget` / `jobDescription` / `jobUrl` / `jdSource` — the attached posting (JD text is readonly, replaced only by re-attaching the PDF; bytes live outside the workspace JSON).
+  - `company` / `jobTitleTarget` / `jobDescription` / `jobUrl` / `jdSource` — the attached posting (JD text is readonly, replaced by re-attaching a PDF or pasting new text; PDF bytes live outside the workspace JSON).
   - `letter: { recipientTitle, recipientAddress, jobTitle, postingNumber, showReLine, body, signoff, dateMode, dateCustom, credentialLine }` — the structured cover letter, plus independent `letterTemplate` / `letterAccent` / `letterFont` / `letterDensity` / `letterPaperSize` styling.
   - `conversations: Conversation[]` + `activeConversationId` — Mira's per-job chat threads (branched, retryable).
   - `template` / `accent` / `font` — presentation, saved per job. `font` is `null` by default, meaning “use the template's font”; pick a font in the Style popover to pin one explicitly.

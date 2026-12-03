@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getScroll, setScroll } from '../data/panelUi'
-import { NButton, NUpload, NUploadDragger } from 'naive-ui'
+import { NButton, NInput, NUpload, NUploadDragger } from 'naive-ui'
 import type { UploadOnChange } from 'naive-ui'
-import { attachJdPdf, jdBlobUrl, jdSourceLabel, loadJdPdf } from '../agent/jd'
+import { JD_MAX_TEXT_CHARS, attachJdPdf, jdBlobUrl, jdSourceLabel, loadJdPdf, setJdContent } from '../agent/jd'
 import type { Job } from '../data/types'
 
 const props = defineProps<{
@@ -31,6 +31,58 @@ function onTextScroll(): void {
 	const el = textScroll.value
 	if (!el || !props.scrollKey) return
 	setScroll(props.scrollKey, { top: el.scrollTop })
+}
+
+// --- Paste a posting (Phase A) -------------------------------------------
+// The same box will receive bookmarklet envelopes in Phase D; `setJdContent`
+// is the single ingest path for pasted text and PDFs alike.
+const pasteOpen = ref(false)
+const pasteText = ref('')
+const pasteUrl = ref('')
+const pasteBusy = ref(false)
+const pasteNotice = ref('')
+
+const showPasteForm = computed(() => props.job.kind !== 'master' && (!props.job.jdSource || pasteOpen.value))
+const pasteTooLong = computed(() => pasteText.value.length > JD_MAX_TEXT_CHARS)
+const canPaste = computed(() => !!pasteText.value.trim() && !pasteBusy.value)
+const pasteCount = computed(() => `${pasteText.value.length.toLocaleString()} / ${JD_MAX_TEXT_CHARS.toLocaleString()}`)
+
+function togglePaste(): void {
+	pasteOpen.value = !pasteOpen.value
+	pasteNotice.value = ''
+	if (pasteOpen.value && !pasteText.value) {
+		const source = props.job.jdSource
+		// Editing a pasted posting starts from its text; a PDF's extracted text
+		// is not a draft to edit, so that box opens empty.
+		pasteText.value = source && source.sourceKind !== 'pdf' ? props.job.jobDescription : ''
+	}
+}
+
+async function submitPaste(): Promise<void> {
+	if (!canPaste.value) return
+	pasteNotice.value = ''
+	pasteBusy.value = true
+	try {
+		const res = await setJdContent(props.job, {
+			text: pasteText.value,
+			url: pasteUrl.value,
+			source: { kind: 'pasted', filename: '(pasted text)', pageCount: 0, pdfRefId: '' },
+		})
+		// load() clears the shared notice first, so report the paste result after it.
+		await load()
+		if (res.error) pasteNotice.value = res.error
+		else {
+			pasteOpen.value = false
+			pasteText.value = ''
+			pasteUrl.value = ''
+			emit('attached')
+		}
+	} catch (error) {
+		console.error('[jd] pasting the posting failed:', error)
+		pasteNotice.value = 'Could not save that text.'
+	} finally {
+		pasteBusy.value = false
+	}
 }
 
 const blobUrl = ref<string | null>(null)
@@ -111,7 +163,10 @@ const onUploadChange: UploadOnChange = ({ file }) => {
 				<span class="flex flex-1 flex-nowrap text-xs text-nowrap text-body-subtle">
 					<span class="truncate">{{ jdLabel }}</span>
 				</span>
-				<div class="shrink-0">
+				<div class="flex shrink-0 items-center gap-1">
+					<NButton size="tiny" quaternary class="text-nowrap" :disabled="pasteBusy" @click="togglePaste">
+						{{ pasteOpen ? 'Cancel' : 'Paste' }}
+					</NButton>
 					<NUpload
 						:default-upload="false"
 						:show-file-list="false"
@@ -158,6 +213,38 @@ const onUploadChange: UploadOnChange = ({ file }) => {
 				</div>
 			</NUploadDragger>
 		</NUpload>
+		<div
+			v-if="showPasteForm"
+			class="no-print flex flex-col gap-2 rounded-lg border border-default bg-neutral-secondary p-3"
+		>
+			<p class="text-xs font-semibold tracking-wide text-body-subtle uppercase">
+				{{ job.jdSource ? 'Paste a replacement' : 'Or paste the posting' }}
+			</p>
+			<NInput
+				v-model:value="pasteText"
+				type="textarea"
+				:autosize="{ minRows: 6, maxRows: 16 }"
+				placeholder="Paste the posting body here"
+				:disabled="pasteBusy"
+			/>
+			<div class="flex flex-wrap items-center gap-2">
+				<NInput
+					v-model:value="pasteUrl"
+					class="min-w-48 flex-1"
+					placeholder="Posting URL (optional)"
+					:disabled="pasteBusy"
+					@keyup.enter="submitPaste"
+				/>
+				<NButton size="small" type="primary" :disabled="!canPaste" :loading="pasteBusy" @click="submitPaste">
+					Use this text
+				</NButton>
+			</div>
+			<div v-if="pasteText" class="flex items-center gap-2 text-xs">
+				<span :class="pasteTooLong ? 'text-red-600 dark:text-red-400' : 'text-body-subtle'">{{ pasteCount }}</span>
+				<span v-if="pasteTooLong" class="text-red-600 dark:text-red-400">— paste the posting body only</span>
+			</div>
+			<p v-if="pasteNotice" class="text-xs text-amber-600">{{ pasteNotice }}</p>
+		</div>
 		<p v-if="notice" class="text-xs text-amber-600">{{ notice }}</p>
 		<div v-if="loading" class="text-sm text-body-subtle">Loading PDF…</div>
 		<div v-else-if="missing" class="rounded-lg border border-dashed border-default p-4 text-sm text-body-subtle">
