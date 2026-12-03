@@ -14,7 +14,7 @@ A simple resume-tailoring tool
 
 ![Resume Tailor — master resume on the left, live A4 preview on the right](docs/screenshot.png)
 
-Built with Vue 3 + TypeScript + Tailwind CSS v4 + Vite, on web and as an Electron desktop app. Your workspace stays on your device — nothing leaves it except agent requests to the AI provider you configure.
+Built with Vue 3 + TypeScript + Naive UI + Tailwind CSS v4 + Vite, on web and as an Electron desktop app. Your workspace stays on your device — nothing leaves it except agent requests to the AI provider you configure.
 
 ---
 
@@ -158,7 +158,7 @@ electron/
   sync-dist-meta.mjs      # stamps electron/dist/package.json (CommonJS) on build
 src/
   main.ts                 # app entry
-  style.css               # tailwind + shared form classes + print CSS
+  style.css               # tailwind + chrome tokens + print CSS
   App.vue                 # top bar, workspace state, job actions, pane layout
   electron-api.d.ts       # window.electronAPI bridge types
   agent/                  # Mira: system prompt, tools, chat, manuals, models, JD, keyring

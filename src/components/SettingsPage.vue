@@ -1,16 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, h, ref, watch } from 'vue'
+import type { VNodeChild } from 'vue'
 import { Icon } from '@vicons/utils'
-import {
-	FwbAutocomplete,
-	FwbBadge,
-	FwbButton,
-	FwbCard,
-	FwbInput,
-	FwbTextarea,
-	FwbToggle,
-	FwbTooltip,
-} from 'flowbite-vue'
+import { NAutoComplete, NButton, NCard, NInput, NSwitch, NTag, NTooltip } from 'naive-ui'
 import { deleteApiKey, getApiKey, setApiKey } from '../agent/keyring'
 import {
 	addCustomModel,
@@ -94,14 +86,14 @@ const statusLabel = computed(() => {
 	}
 })
 
-const statusBadge = computed(() => {
+const statusTagType = computed(() => {
 	switch (sectionStatus.value) {
 		case 'saving':
-			return 'yellow'
+			return 'warning'
 		case 'saved':
-			return 'green'
+			return 'success'
 		case 'error':
-			return 'red'
+			return 'error'
 		default:
 			return 'default'
 	}
@@ -431,6 +423,84 @@ function onDefaultCleared(value: Record<string, unknown> | null): void {
 	if (value === null) syncDefaultOption()
 }
 
+// Naive's autocomplete is string-based: the input text doubles as the filter
+// query, while `defaultOption` keeps the selected model. Selection is mapped
+// through a stable provider/id key so the parent contract stays object-based.
+const defaultSearch = ref(defaultOption.value?.label ?? '')
+
+const filteredDefaultModels = computed(() => {
+	const query = defaultSearch.value.trim().toLowerCase()
+	if (!query) return allEnabledModels.value
+	return allEnabledModels.value.filter((m) =>
+		[m.label, m.id, m.providerName].some((field) => field.toLowerCase().includes(query)),
+	)
+})
+
+function defaultModelKey(model: Pick<ModelOption, 'provider' | 'id'>): string {
+	return JSON.stringify([model.provider, model.id])
+}
+
+const defaultModelOptions = computed(() =>
+	filteredDefaultModels.value.map((m) => ({
+		label: m.label,
+		value: defaultModelKey(m),
+		providerName: m.providerName,
+		id: m.id,
+	})),
+)
+
+watch(defaultOption, (option) => {
+	defaultSearch.value = option?.label ?? ''
+})
+
+function renderModelLabel(option: { label?: unknown; providerName?: unknown; id?: unknown }): VNodeChild {
+	return [
+		h('span', { class: 'block truncate text-sm' }, String(option.label ?? '')),
+		h(
+			'span',
+			{ class: 'block truncate text-xs text-body-subtle' },
+			`${String(option.providerName ?? '')} · ${String(option.id ?? '')}`,
+		),
+	]
+}
+
+function onSelectDefaultOption(value: string | number): void {
+	const model = allEnabledModels.value.find((m) => defaultModelKey(m) === String(value))
+	if (!model) return
+	defaultSearch.value = model.label
+	onSelectDefault(model)
+}
+
+function onDefaultInput(value: string | null): void {
+	defaultSearch.value = value ?? ''
+	// Mirrors the previous clearable autocomplete: clearing the field (not the
+	// Clear button below) restores the stored default's label.
+	if (!value) {
+		onDefaultCleared(null)
+		defaultSearch.value = defaultOption.value?.label ?? ''
+	}
+}
+
+let defaultBlurTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Re-entering the field cancels the pending blur reset so typing is not clobbered. */
+function onDefaultFocus(): void {
+	if (defaultBlurTimer === null) return
+	clearTimeout(defaultBlurTimer)
+	defaultBlurTimer = null
+}
+
+/** Typing only filters; an abandoned query snaps back to the selected model. */
+function onDefaultBlur(): void {
+	if (defaultBlurTimer !== null) clearTimeout(defaultBlurTimer)
+	defaultBlurTimer = setTimeout(() => {
+		defaultBlurTimer = null
+		if (defaultSearch.value === (defaultOption.value?.label ?? '')) return
+		syncDefaultOption()
+		defaultSearch.value = defaultOption.value?.label ?? ''
+	}, 150)
+}
+
 function resetModel(): void {
 	settings.provider = DEFAULT_AGENT_SETTINGS.provider
 	settings.modelId = DEFAULT_AGENT_SETTINGS.modelId
@@ -561,6 +631,9 @@ function close(): void {
 function onKeydown(event: KeyboardEvent): void {
 	if (event.key === 'Escape') close()
 }
+
+/** Naive cards without a header have no top padding; the old cards used p-5. */
+const cardContentStyle = { padding: '20px' }
 </script>
 
 <template>
@@ -580,10 +653,12 @@ function onKeydown(event: KeyboardEvent): void {
 						Providers, default model, API keys, and assistant behavior for every job.
 					</p>
 				</div>
-				<FwbBadge :type="statusBadge">{{ statusLabel }}</FwbBadge>
-				<FwbButton size="sm" color="alternative" square aria-label="Close settings" @click="close">
-					<Icon size="16"><Dismiss16Regular /></Icon>
-				</FwbButton>
+				<NTag :type="statusTagType" size="small" :bordered="false">{{ statusLabel }}</NTag>
+				<NButton size="small" secondary circle aria-label="Close settings" @click="close">
+					<template #icon>
+						<Icon size="16"><Dismiss16Regular /></Icon>
+					</template>
+				</NButton>
 			</div>
 
 			<div class="flex min-h-0 flex-1 flex-col sm:flex-row">
@@ -631,30 +706,45 @@ function onKeydown(event: KeyboardEvent): void {
 							<div class="flex items-center justify-between gap-2 px-1 pb-1">
 								<span class="text-sm font-semibold text-heading">Providers</span>
 								<div class="flex items-center gap-2">
-									<FwbBadge type="default">{{ providerCountLabel }}</FwbBadge>
-									<FwbButton
-										size="xs"
-										color="alternative"
+									<NTag type="default" size="small" :bordered="false">{{ providerCountLabel }}</NTag>
+									<NButton
+										size="tiny"
+										secondary
 										aria-label="Add custom provider"
 										@click="showAddProvider = !showAddProvider"
 									>
 										Add
-									</FwbButton>
+									</NButton>
 								</div>
 							</div>
 							<div v-if="showAddProvider" class="flex flex-col gap-2 rounded-xl border border-default p-3">
-								<FwbInput v-model="addId" label="Provider id" placeholder="my-proxy" />
-								<FwbInput v-model="addName" label="Display name" placeholder="My Proxy" />
-								<FwbInput v-model="addBaseUrl" label="Base URL" placeholder="https://proxy.example/v1" />
-								<FwbInput v-model="addModelId" label="First model id" placeholder="llama-3-3-70b" />
-								<FwbInput v-model="addModelName" label="First model name (optional)" placeholder="Llama 3.3 70B" />
+								<label class="flex flex-col gap-1">
+									<span class="text-xs font-medium text-body">Provider id</span>
+									<NInput v-model:value="addId" placeholder="my-proxy" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="text-xs font-medium text-body">Display name</span>
+									<NInput v-model:value="addName" placeholder="My Proxy" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="text-xs font-medium text-body">Base URL</span>
+									<NInput v-model:value="addBaseUrl" placeholder="https://proxy.example/v1" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="text-xs font-medium text-body">First model id</span>
+									<NInput v-model:value="addModelId" placeholder="llama-3-3-70b" />
+								</label>
+								<label class="flex flex-col gap-1">
+									<span class="text-xs font-medium text-body">First model name (optional)</span>
+									<NInput v-model:value="addModelName" placeholder="Llama 3.3 70B" />
+								</label>
 								<p v-if="addError" class="text-xs text-red-600 dark:text-red-400">{{ addError }}</p>
 								<div class="flex justify-end gap-2">
-									<FwbButton size="xs" color="alternative" @click="showAddProvider = false"> Cancel </FwbButton>
-									<FwbButton size="xs" @click="handleAddProvider">Add provider</FwbButton>
+									<NButton size="tiny" secondary @click="showAddProvider = false"> Cancel </NButton>
+									<NButton size="tiny" type="primary" @click="handleAddProvider">Add provider</NButton>
 								</div>
 							</div>
-							<FwbInput v-model="providerFilter" size="sm" placeholder="Filter providers…" />
+							<NInput v-model:value="providerFilter" size="small" placeholder="Filter providers…" />
 							<div
 								role="listbox"
 								aria-label="Providers"
@@ -692,12 +782,17 @@ function onKeydown(event: KeyboardEvent): void {
 										"
 										class="flex flex-col gap-2"
 									>
-										<FwbBadge v-if="enabledModelCount(provider.value) > 0" size="xs" type="indigo">
+										<NTag v-if="enabledModelCount(provider.value) > 0" size="small" type="info" :bordered="false">
 											{{ enabledModelCount(provider.value) }} enabled
-										</FwbBadge>
-										<FwbBadge v-if="settings.provider === provider.value && isModelConfigured" size="xs" type="green">
+										</NTag>
+										<NTag
+											v-if="settings.provider === provider.value && isModelConfigured"
+											size="small"
+											type="success"
+											:bordered="false"
+										>
 											Default
-										</FwbBadge>
+										</NTag>
 									</div>
 								</button>
 								<p v-if="!filteredProviderList.length" class="px-1 py-2 text-xs text-body-subtle">
@@ -717,21 +812,21 @@ function onKeydown(event: KeyboardEvent): void {
 									<p class="text-xs text-body-subtle">{{ detailModelCountLabel }}</p>
 								</div>
 								<div class="flex shrink-0 items-center gap-2 pt-1">
-									<FwbBadge v-if="detailProvider.custom" size="xs" type="indigo">Custom</FwbBadge>
+									<NTag v-if="detailProvider.custom" size="small" type="info" :bordered="false">Custom</NTag>
 									<span class="font-mono text-xs text-body-subtle"> ID: {{ detailProvider.value }} </span>
-									<FwbButton v-if="detailProvider.custom" size="xs" color="alternative" @click="handleRemoveProvider">
+									<NButton v-if="detailProvider.custom" size="tiny" secondary @click="handleRemoveProvider">
 										Delete
-									</FwbButton>
+									</NButton>
 								</div>
 							</header>
 
 							<div class="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
-								<FwbCard class="shrink-0 p-5">
+								<NCard class="shrink-0" :content-style="cardContentStyle">
 									<div class="flex items-center gap-2">
 										<h4 class="text-sm font-semibold text-heading">API key</h4>
-										<FwbBadge :type="hasKeys[detailProvider.value] ? 'green' : 'default'" size="xs">
+										<NTag :type="hasKeys[detailProvider.value] ? 'success' : 'default'" size="small" :bordered="false">
 											{{ hasKeys[detailProvider.value] ? 'Stored' : 'No key' }}
-										</FwbBadge>
+										</NTag>
 									</div>
 									<p class="mt-2 text-xs leading-relaxed text-body-subtle">
 										Bring your own key. Desktop stores it in your OS keychain{{
@@ -740,8 +835,8 @@ function onKeydown(event: KeyboardEvent): void {
 									</p>
 									<div v-if="showKeyForm(detailProvider.value)" class="mt-3 flex flex-col gap-2 sm:flex-row">
 										<div class="flex-1">
-											<FwbInput
-												v-model="keyInputs[detailProvider.value]"
+											<NInput
+												v-model:value="keyInputs[detailProvider.value]"
 												type="password"
 												placeholder="sk-…"
 												:disabled="!!keyBusy[detailProvider.value]"
@@ -749,44 +844,45 @@ function onKeydown(event: KeyboardEvent): void {
 											/>
 										</div>
 										<div class="flex gap-2">
-											<FwbButton
-												size="sm"
-												color="alternative"
+											<NButton
+												size="small"
+												secondary
 												:disabled="!!keyBusy[detailProvider.value] || !hasKeys[detailProvider.value]"
 												@click="removeKey(detailProvider.value)"
 											>
 												Delete
-											</FwbButton>
-											<FwbButton
-												size="sm"
+											</NButton>
+											<NButton
+												size="small"
+												type="primary"
 												:disabled="!!keyBusy[detailProvider.value] || !(keyInputs[detailProvider.value] ?? '').trim()"
 												@click="saveKey(detailProvider.value)"
 											>
 												Save
-											</FwbButton>
+											</NButton>
 										</div>
 									</div>
-									<FwbButton
-										v-else
-										color="light"
-										pill
-										class="mt-3 w-full"
-										:disabled="!!keyBusy[detailProvider.value]"
-										@click="startKeyEdit(detailProvider.value)"
-									>
-										Reconfigure key
-									</FwbButton>
+									<div v-else class="mt-3">
+										<NButton
+											round
+											block
+											:disabled="!!keyBusy[detailProvider.value]"
+											@click="startKeyEdit(detailProvider.value)"
+										>
+											Reconfigure key
+										</NButton>
+									</div>
 									<p v-if="keyMsgs[detailProvider.value]" class="mt-2 text-xs text-body-subtle">
 										{{ keyMsgs[detailProvider.value] }}
 									</p>
-								</FwbCard>
+								</NCard>
 
 								<div
 									class="rounded-xl border border-gray-200 bg-neutral-primary-medium p-5 shadow-sm lg:flex lg:min-h-64 lg:flex-1 lg:flex-col lg:overflow-hidden dark:border-gray-700"
 								>
 									<div class="flex shrink-0 items-center gap-2">
 										<h4 class="text-sm font-semibold text-heading">Models</h4>
-										<FwbTooltip placement="auto">
+										<NTooltip placement="top">
 											<template #trigger>
 												<span
 													class="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-neutral-tertiary text-xs text-body-subtle"
@@ -794,17 +890,15 @@ function onKeydown(event: KeyboardEvent): void {
 													?
 												</span>
 											</template>
-											<template #content>
-												Only enabled models appear on the Model page — enable them manually below. Only custom models
-												can be deleted.
-											</template>
-										</FwbTooltip>
+											Only enabled models appear on the Model page — enable them manually below. Only custom models can
+											be deleted.
+										</NTooltip>
 									</div>
 									<p v-if="!detailModels.length" class="mt-2 text-xs text-amber-600 dark:text-amber-400">
 										This provider lists no models — add a custom one below.
 									</p>
 									<div class="mt-3 shrink-0">
-										<FwbInput size="sm" v-model="detailModelFilter" placeholder="Filter models…" />
+										<NInput v-model:value="detailModelFilter" size="small" placeholder="Filter models…" />
 									</div>
 									<ul class="mt-3 flex flex-col gap-1 overscroll-contain lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
 										<li
@@ -820,21 +914,21 @@ function onKeydown(event: KeyboardEvent): void {
 													{{ model.id }}
 												</span>
 											</span>
-											<FwbBadge v-if="model.custom" size="xs" type="indigo">Custom</FwbBadge>
-											<FwbToggle
-												:model-value="model.enabled"
+											<NTag v-if="model.custom" size="small" type="info" :bordered="false">Custom</NTag>
+											<NSwitch
+												:value="model.enabled"
 												:aria-label="`Enable ${model.label}`"
-												@update:model-value="(v) => handleToggleModel(detailProvider.value, model.id, v as boolean)"
+												@update:value="(v) => handleToggleModel(detailProvider.value, model.id, v as boolean)"
 											/>
-											<FwbButton
+											<NButton
 												v-if="model.custom"
-												size="xs"
-												color="alternative"
+												size="tiny"
+												secondary
 												:aria-label="`Delete ${model.label}`"
 												@click="handleRemoveModel(detailProvider.value, model.id)"
 											>
 												Delete
-											</FwbButton>
+											</NButton>
 										</li>
 										<li
 											v-if="detailModels.length && !filteredDetailModels.length"
@@ -845,13 +939,13 @@ function onKeydown(event: KeyboardEvent): void {
 									</ul>
 									<div class="flex shrink-0 flex-col gap-2 border-t border-default pt-3 sm:flex-row">
 										<div class="flex-1">
-											<FwbInput size="sm" v-model="newModelId" placeholder="New model id" />
+											<NInput v-model:value="newModelId" size="small" placeholder="New model id" />
 										</div>
 										<div class="flex-1">
-											<FwbInput size="sm" v-model="newModelName" placeholder="Display name (optional)" />
+											<NInput v-model:value="newModelName" size="small" placeholder="Display name (optional)" />
 										</div>
 										<div class="flex gap-2">
-											<FwbButton size="sm" @click="handleAddModel"> Add </FwbButton>
+											<NButton size="small" type="primary" @click="handleAddModel"> Add </NButton>
 										</div>
 									</div>
 									<p v-if="newModelError" class="mt-2 text-xs text-red-600 dark:text-red-400">
@@ -864,10 +958,10 @@ function onKeydown(event: KeyboardEvent): void {
 
 					<!-- Dedicated Model page: pick the default agent model -->
 					<div v-else-if="activeSection === 'model'" class="flex flex-col gap-4 min-h-100">
-						<FwbCard class="p-5">
+						<NCard :content-style="cardContentStyle">
 							<div class="flex items-center gap-2">
 								<h3 class="text-sm font-semibold text-heading">Default agent model</h3>
-								<FwbTooltip placement="auto">
+								<NTooltip placement="top">
 									<template #trigger>
 										<span
 											class="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-neutral-tertiary text-xs text-body-subtle"
@@ -875,8 +969,8 @@ function onKeydown(event: KeyboardEvent): void {
 											?
 										</span>
 									</template>
-									<template #content> Only enabled models are listed — manage them under Providers. </template>
-								</FwbTooltip>
+									Only enabled models are listed — manage them under Providers.
+								</NTooltip>
 							</div>
 							<div class="mt-4 flex flex-col gap-3">
 								<div
@@ -888,51 +982,51 @@ function onKeydown(event: KeyboardEvent): void {
 										toggle on at least one model. The first one (sorted) becomes your default automatically.
 									</p>
 									<div>
-										<FwbButton size="sm" @click="setActiveSection('providers')">Go to Providers</FwbButton>
+										<NButton size="small" type="primary" @click="setActiveSection('providers')">
+											Go to Providers
+										</NButton>
 									</div>
 								</div>
-								<FwbAutocomplete
-									v-if="allEnabledModels.length"
-									v-model="defaultOption"
-									label="Model"
-									placeholder="Search models…"
-									no-results-text="No models match."
-									:options="allEnabledModels"
-									:search-fields="['label', 'id', 'providerName']"
-									display="label"
-									:z-index="60"
-									@select="onSelectDefault"
-									@update:model-value="onDefaultCleared"
-								>
-									<template #option="{ option }">
-										<span class="block truncate text-sm">{{ option.label }}</span>
-										<span class="block truncate text-xs text-body-subtle">
-											{{ option.providerName }} · {{ option.id }}
-										</span>
-									</template>
-								</FwbAutocomplete>
+								<div v-if="allEnabledModels.length" class="flex flex-col gap-1">
+									<span class="text-xs font-medium text-body">Model</span>
+									<NAutoComplete
+										:value="defaultSearch"
+										placeholder="Search models…"
+										clearable
+										show-empty
+										:options="defaultModelOptions"
+										:render-label="renderModelLabel"
+										:input-props="{ 'aria-label': 'Default agent model' }"
+										:z-index="60"
+										:get-show="() => true"
+										@update:value="onDefaultInput"
+										@select="onSelectDefaultOption"
+										@focus="onDefaultFocus"
+										@blur="onDefaultBlur"
+									>
+										<template #empty>No models match.</template>
+									</NAutoComplete>
+								</div>
 							</div>
 							<div
 								v-if="allEnabledModels.length"
 								class="mt-4 flex items-center justify-between gap-3 border-t border-default pt-4"
 							>
-								<FwbBadge :type="isModelConfigured ? 'green' : 'yellow'">
+								<NTag :type="isModelConfigured ? 'success' : 'warning'" size="small" :bordered="false">
 									{{ configuredLabel }}
-								</FwbBadge>
+								</NTag>
 								<div class="flex gap-2">
-									<FwbButton size="sm" color="alternative" :disabled="!isModelConfigured" @click="clearModel">
-										Clear
-									</FwbButton>
-									<FwbButton size="sm" color="alternative" @click="resetModel">Reset to default</FwbButton>
+									<NButton size="small" secondary :disabled="!isModelConfigured" @click="clearModel"> Clear </NButton>
+									<NButton size="small" secondary @click="resetModel">Reset to default</NButton>
 								</div>
 							</div>
-						</FwbCard>
-						<FwbCard class="p-5" v-if="allEnabledModels.length">
+						</NCard>
+						<NCard v-if="allEnabledModels.length" :content-style="cardContentStyle">
 							<div class="flex items-center gap-2">
 								<h3 class="text-sm font-semibold text-heading">
 									{{ thinkingControl.kind === 'toggle' ? 'Thinking' : 'Reasoning effort' }}
 								</h3>
-								<FwbTooltip placement="auto">
+								<NTooltip placement="top">
 									<template #trigger>
 										<span
 											class="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-full bg-neutral-tertiary text-xs text-body-subtle"
@@ -940,8 +1034,8 @@ function onKeydown(event: KeyboardEvent): void {
 											?
 										</span>
 									</template>
-									<template #content> How hard the model thinks before answering. </template>
-								</FwbTooltip>
+									How hard the model thinks before answering.
+								</NTooltip>
 								<span
 									class="ml-auto rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-fg-brand tabular-nums"
 								>
@@ -973,11 +1067,11 @@ function onKeydown(event: KeyboardEvent): void {
 							</div>
 							<div v-else-if="thinkingControl.kind === 'toggle'" class="mt-4">
 								<div class="flex items-center gap-3">
-									<FwbToggle
-										:model-value="thinkingOn"
+									<NSwitch
+										:value="thinkingOn"
 										aria-label="Thinking"
 										:title="`Thinking: ${thinkingOn ? 'on' : 'off'}`"
-										@update:model-value="(v) => setThinkingOn(v as boolean)"
+										@update:value="(v) => setThinkingOn(v as boolean)"
 									/>
 									<span class="text-xs font-medium text-body">{{ thinkingOn ? 'On' : 'Off' }}</span>
 								</div>
@@ -988,12 +1082,12 @@ function onKeydown(event: KeyboardEvent): void {
 								</p>
 							</div>
 							<p v-else class="mt-4 text-xs text-body-subtle">This model doesn't support adjustable reasoning.</p>
-						</FwbCard>
+						</NCard>
 					</div>
 
 					<!-- Conversation -->
 					<div v-else class="flex flex-col gap-4">
-						<FwbCard class="p-5">
+						<NCard :content-style="cardContentStyle">
 							<h3 class="text-sm font-semibold text-heading">Assistant behavior</h3>
 							<div class="mt-4">
 								<p class="text-xs font-medium text-body">Core prompt (locked)</p>
@@ -1002,12 +1096,17 @@ function onKeydown(event: KeyboardEvent): void {
 									>{{ DEFAULT_SYSTEM_PROMPT }}</pre>
 							</div>
 							<div class="mt-4">
-								<FwbTextarea
-									v-model="settings.systemPrompt"
-									label="Additional instructions (appended to the core prompt)"
-									:rows="4"
-									placeholder="E.g. Prefer British English, keep bullets under 2 lines…"
-								/>
+								<label class="flex flex-col gap-1">
+									<span class="text-xs font-medium text-body">
+										Additional instructions (appended to the core prompt)
+									</span>
+									<NInput
+										v-model:value="settings.systemPrompt"
+										type="textarea"
+										:rows="4"
+										placeholder="E.g. Prefer British English, keep bullets under 2 lines…"
+									/>
+								</label>
 							</div>
 							<div class="mt-4 max-w-xs">
 								<p class="text-xs font-medium text-body">Context window</p>
@@ -1016,11 +1115,9 @@ function onKeydown(event: KeyboardEvent): void {
 								</p>
 							</div>
 							<div class="mt-4 flex items-center justify-end gap-3 border-t border-default pt-4">
-								<FwbButton size="sm" color="alternative" @click="resetConversation">
-									Clear extra instructions
-								</FwbButton>
+								<NButton size="small" secondary @click="resetConversation"> Clear extra instructions </NButton>
 							</div>
-						</FwbCard>
+						</NCard>
 					</div>
 				</main>
 			</div>

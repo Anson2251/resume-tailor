@@ -1,23 +1,28 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Icon } from '@vicons/utils'
 import ModernTemplate from './templates/ModernTemplate.vue'
 import ClassicTemplate from './templates/ClassicTemplate.vue'
 import MinimalTemplate from './templates/MinimalTemplate.vue'
 import CompactTemplate from './templates/CompactTemplate.vue'
-import { FwbButton, FwbDropdown, FwbInput, FwbSelect, FwbToggle } from 'flowbite-vue'
+import { NButton, NInput, NPopover, NSelect, NSwitch } from 'naive-ui'
 import { confirmDialog } from '../data/dialogs'
 import {
 	ACCENTS,
 	COLUMNS,
+	CUSTOM_FONT_PREFIX,
 	FONTS,
 	PAPER_SIZES,
 	TEMPLATES,
+	customFontFamily,
+	fontLabel,
 	fontStack,
+	isCustomFont,
 	paperSizeLabel,
 	MAX_DENSITY,
 	MIN_DENSITY,
 	normalizeDensity,
+	sanitizeFontFamily,
 } from '../data/options'
 import { SECTION_IDS, blankSections, sectionLabel } from '../data/resume'
 import type { PreviewResume, SectionEntry } from '../data/types'
@@ -48,6 +53,54 @@ const props = defineProps<{
 const template = defineModel<string>('template', { default: 'modern' })
 const accent = defineModel<string>('accent', { default: '#4f46e5' })
 const font = defineModel<string>('font', { default: 'sans' })
+const customFont = ref(isCustomFont(font.value) ? customFontFamily(font.value) : '')
+const customOpen = ref(isCustomFont(font.value))
+let customFontTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelCustomFont(): void {
+	if (customFontTimer) {
+		clearTimeout(customFontTimer)
+		customFontTimer = null
+	}
+}
+
+watch(font, (value) => {
+	if (isCustomFont(value)) {
+		const family = customFontFamily(value)
+		if (sanitizeFontFamily(customFont.value) !== family) customFont.value = family
+		customOpen.value = true
+	} else {
+		customOpen.value = false
+		cancelCustomFont()
+	}
+})
+
+// Debounced autosave: no Apply button. Enter/blur commit immediately.
+watch(customFont, () => {
+	if (!customOpen.value) return
+	cancelCustomFont()
+	customFontTimer = setTimeout(applyCustomFont, 400)
+})
+
+function selectPreset(id: string): void {
+	cancelCustomFont()
+	customOpen.value = false
+	font.value = id
+}
+
+function openCustomFont(): void {
+	customOpen.value = true
+	if (isCustomFont(font.value)) customFont.value = customFontFamily(font.value)
+}
+
+function applyCustomFont(): void {
+	cancelCustomFont()
+	const family = sanitizeFontFamily(customFont.value)
+	if (!family) return
+	font.value = `${CUSTOM_FONT_PREFIX}${family}`
+}
+
+onBeforeUnmount(cancelCustomFont)
 const columns = defineModel<number>('columns', { default: 1 })
 const density = defineModel<number>('density', { default: 1 })
 const paperSize = defineModel<string>('paperSize', { default: 'a4' })
@@ -61,7 +114,30 @@ const emit = defineEmits<{
 /** Built-in sections can only be hidden; user-created ones can be deleted. */
 const isCustomSection = (id: string): boolean => !SECTION_IDS.includes(id)
 
-const templateOptions = computed(() => TEMPLATES.map((t) => ({ value: t.id, name: `${t.name} — ${t.hint}` })))
+// Toolbar overlays. They are closed on `beforeprint` because Naive teleports
+// overlay content to <body>, outside the print-hidden toolbar wrapper, and the
+// printed page must stay exactly the document.
+const styleOpen = ref(false)
+const sectionsOpen = ref(false)
+
+/** Match the previous dropdown panels: 16px of panel padding, not Naive's 8px/14px. */
+const popoverThemeOverrides = { padding: '16px' }
+
+/**
+ * Naive buttons are fixed-height and center their content. A font row shows two
+ * lines (name + hint) with the check trailing on the right, so it needs an auto
+ * height, inside padding and a spread-out row.
+ */
+const fontRowStyle = {
+	height: '40px',
+	minHeight: '40px',
+	padding: '4px 10px',
+	justifyContent: 'space-between',
+	boxSizing: 'border-box',
+	lineHeight: '1.2',
+}
+
+const templateOptions = computed(() => TEMPLATES.map((t) => ({ value: t.id, label: `${t.name} — ${t.hint}` })))
 const paperLabel = computed(() => paperSizeLabel(paperSize.value))
 const paperHint = computed(() => PAPER_SIZES.find((p) => p.id === paperSize.value)?.hint ?? '')
 
@@ -219,6 +295,8 @@ function resetDensity(): void {
 }
 
 function handleBeforePrint(): void {
+	styleOpen.value = false
+	sectionsOpen.value = false
 	isPrinting.value = true
 }
 
@@ -297,26 +375,29 @@ function onViewportWheel(event: WheelEvent): void {
 	<div class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
 		<div class="no-print mb-2 flex shrink-0 flex-wrap items-center gap-4">
 			<!-- Style -->
-			<FwbDropdown content-wrapper-class="w-[17rem] p-4">
+			<NPopover
+				v-model:show="styleOpen"
+				trigger="click"
+				placement="bottom-start"
+				:show-arrow="false"
+				:width="272"
+				:theme-overrides="popoverThemeOverrides"
+			>
 				<template #trigger>
-					<button
-						type="button"
-						class="inline-flex items-center justify-center gap-2 rounded-lg border border-default bg-neutral-primary px-3 py-1.5 text-[13px] font-medium text-body-subtle shadow-sm transition select-none hover:text-heading"
-						title="Accent color and font"
-					>
-						<div class="flex gap-2 items-center">
-							<div class="flex gap-1 items-center">
+					<NButton size="small" title="Accent color and font">
+						<span class="flex items-center gap-2">
+							<span class="flex items-center gap-1">
 								<Icon size="16"><PaintBrush16Regular /></Icon>
 								Style
-							</div>
-							<span class="mx-1 h-4 w-px bg-neutral-quaternary" aria-hidden="true"></span>
+							</span>
+							<span class="mx-1 h-4 w-px bg-current opacity-20" aria-hidden="true"></span>
 							<span class="h-3.5 w-3.5 rounded-full ring-1 ring-slate-900/15" :style="{ backgroundColor: accent }" />
 							<span v-if="template && font && columns">
-								· {{ template[0].toUpperCase() + template.slice(1) }} · {{ font[0].toUpperCase() + font.slice(1) }} ·
-								{{ columns }} Col(s) · {{ paperLabel }} · {{ densityPercent }}
+								· {{ template[0].toUpperCase() + template.slice(1) }} · {{ fontLabel(font) }} · {{ columns }} Col(s) ·
+								{{ paperLabel }} · {{ densityPercent }}
 							</span>
-						</div>
-					</button>
+						</span>
+					</NButton>
 				</template>
 
 				<div class="space-y-4">
@@ -325,7 +406,7 @@ function onViewportWheel(event: WheelEvent): void {
 							<Icon size="18"><Shapes16Regular /></Icon> Templates
 						</p>
 						<!-- Template switcher -->
-						<FwbSelect v-model="template" aria-label="Resume template" :options="templateOptions" />
+						<NSelect v-model:value="template" size="small" aria-label="Resume template" :options="templateOptions" />
 					</div>
 
 					<div>
@@ -338,19 +419,20 @@ function onViewportWheel(event: WheelEvent): void {
 							role="group"
 							aria-label="Paper size"
 						>
-							<button
+							<NButton
 								v-for="p in PAPER_SIZES"
 								:key="p.id"
+								size="small"
+								block
 								:title="`${p.name} (${p.hint})`"
-								class="inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition select-none"
-								:class="
-									paperSize === p.id ? 'font-semibold text-white shadow-sm' : 'text-body-subtle hover:text-heading'
-								"
-								:style="paperSize === p.id ? { backgroundColor: accent } : null"
+								:quaternary="paperSize !== p.id"
+								:color="paperSize === p.id ? accent : undefined"
+								:text-color="paperSize === p.id ? '#ffffff' : undefined"
+								:strong="paperSize === p.id"
 								@click="paperSize = p.id"
 							>
 								{{ p.name }}
-							</button>
+							</NButton>
 						</div>
 						<p class="mt-1 text-[11px] text-body-subtle">{{ paperHint }}</p>
 					</div>
@@ -365,17 +447,20 @@ function onViewportWheel(event: WheelEvent): void {
 							role="group"
 							aria-label="Columns"
 						>
-							<button
+							<NButton
 								v-for="c in COLUMNS"
 								:key="c"
+								size="small"
+								block
 								:title="c === 1 ? 'Single column' : 'Two columns'"
-								class="inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition select-none"
-								:class="columns === c ? 'font-semibold text-white shadow-sm' : 'text-body-subtle hover:text-heading'"
-								:style="columns === c ? { backgroundColor: accent } : null"
+								:quaternary="columns !== c"
+								:color="columns === c ? accent : undefined"
+								:text-color="columns === c ? '#ffffff' : undefined"
+								:strong="columns === c"
 								@click="columns = c"
 							>
 								{{ c }} col{{ c > 1 ? 's' : '' }}
-							</button>
+							</NButton>
 						</div>
 					</div>
 
@@ -407,20 +492,18 @@ function onViewportWheel(event: WheelEvent): void {
 							<Icon size="18"><Color16Regular /></Icon> Accent color
 						</p>
 						<div class="flex flex-wrap items-center gap-2">
-							<button
+							<span
 								v-for="c in ACCENTS"
 								:key="c"
-								type="button"
-								:title="c"
-								class="h-6 w-6 rounded-full ring-2 ring-offset-2 ring-offset-neutral-primary transition"
+								class="inline-flex rounded-full ring-2 ring-offset-2 ring-offset-neutral-primary transition"
 								:class="
 									accent === c
 										? 'ring-slate-400 dark:ring-slate-500'
 										: 'ring-transparent hover:ring-slate-300 dark:hover:ring-slate-600'
 								"
-								:style="{ backgroundColor: c }"
-								@click="accent = c"
-							/>
+							>
+								<NButton circle size="tiny" :color="c" :title="c" @click="accent = c" />
+							</span>
 						</div>
 					</div>
 
@@ -429,46 +512,81 @@ function onViewportWheel(event: WheelEvent): void {
 							<Icon size="18"><TextFont16Regular /></Icon> Font
 						</p>
 						<div class="grid gap-1.5">
-							<button
+							<NButton
 								v-for="f in FONTS"
 								:key="f.id"
-								type="button"
-								class="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition"
-								:class="
-									font === f.id ? 'border-heading bg-neutral-secondary' : 'border-default hover:bg-neutral-secondary'
-								"
-								:style="{ fontFamily: fontStack(f.id) }"
-								@click="font = f.id"
+								block
+								size="small"
+								icon-placement="right"
+								:secondary="font === f.id"
+								:style="{ ...fontRowStyle, fontFamily: fontStack(f.id) }"
+								@click="selectPreset(f.id)"
 							>
-								<span class="min-w-0">
+								<span class="min-w-0 text-left">
 									<span class="block text-[13px] font-medium text-heading">{{ f.name }}</span>
 									<span class="block text-[11px] text-body-subtle">{{ f.hint }}</span>
 								</span>
-								<Icon v-if="font === f.id" size="14" class="shrink-0 text-heading" aria-hidden="true">
-									<Checkmark16Regular />
-								</Icon>
-							</button>
+								<template v-if="font === f.id" #icon>
+									<Icon size="14" class="shrink-0 text-heading" aria-hidden="true"><Checkmark16Regular /></Icon>
+								</template>
+							</NButton>
+							<div class="rounded-lg border" :class="customOpen ? 'border-brand-subtle' : 'border-default'">
+								<NButton
+									block
+									size="small"
+									icon-placement="right"
+									:bordered="false"
+									:secondary="customOpen"
+									:style="fontRowStyle"
+									@click="openCustomFont"
+								>
+									<span class="min-w-0 text-left">
+										<span class="block text-[13px] font-medium text-heading">Custom</span>
+										<span class="block text-[11px] text-body-subtle">Any installed font family</span>
+									</span>
+									<template v-if="isCustomFont(font)" #icon>
+										<Icon size="14" class="shrink-0 text-heading" aria-hidden="true"><Checkmark16Regular /></Icon>
+									</template>
+								</NButton>
+								<div v-if="customOpen" class="border-t border-default p-2">
+									<NInput
+										v-model:value="customFont"
+										size="small"
+										placeholder="Georgia, serif"
+										:input-props="{ 'aria-label': 'Custom font family' }"
+										@keyup.enter="applyCustomFont"
+										@blur="applyCustomFont"
+									/>
+									<p v-if="isCustomFont(font)" class="mt-1 flex items-center gap-1 text-[11px] text-heading">
+										<Icon size="12"><Checkmark16Regular /></Icon>
+										<span class="truncate">Using {{ fontLabel(font) }}</span>
+									</p>
+								</div>
+							</div>
 						</div>
 					</div>
 				</div>
-			</FwbDropdown>
+			</NPopover>
 			<!-- Sections: order, names, visibility (saved per profile) -->
-			<FwbDropdown content-wrapper-class="w-[19rem] p-4">
+			<NPopover
+				v-model:show="sectionsOpen"
+				trigger="click"
+				placement="bottom-start"
+				:show-arrow="false"
+				:width="304"
+				:theme-overrides="popoverThemeOverrides"
+			>
 				<template #trigger>
-					<button
-						type="button"
-						class="inline-flex items-center justify-center gap-2 rounded-lg border border-default bg-neutral-primary px-3 py-1.5 text-[13px] font-medium text-body-subtle shadow-sm transition select-none hover:text-heading"
-						title="Reorder, rename, show/hide, lay out resume sections"
-					>
-						<div class="flex items-center gap-2">
-							<div class="flex items-center gap-1">
+					<NButton size="small" title="Reorder, rename, show/hide, lay out resume sections">
+						<span class="flex items-center gap-2">
+							<span class="flex items-center gap-1">
 								<Icon size="16"><List16Regular /></Icon>
 								Sections
-							</div>
-							<span class="mx-1 h-4 w-px bg-neutral-quaternary" aria-hidden="true"></span>
+							</span>
+							<span class="mx-1 h-4 w-px bg-current opacity-20" aria-hidden="true"></span>
 							<span>{{ visibleSectionCount }}/{{ sectionCount }}</span>
-						</div>
-					</button>
+						</span>
+					</NButton>
 				</template>
 
 				<div class="space-y-3">
@@ -504,97 +622,116 @@ function onViewportWheel(event: WheelEvent): void {
 								>
 									<Icon size="16"><ReOrderDotsVertical16Regular /></Icon>
 								</span>
-								<FwbToggle
-									:model-value="s.visible !== false"
+								<NSwitch
+									size="small"
+									:value="s.visible !== false"
 									:aria-label="s.visible !== false ? 'Hide section' : 'Show section'"
 									:title="s.visible !== false ? 'Hide section' : 'Show section'"
-									@update:model-value="(v) => toggleSection(s.id, v as boolean)"
+									@update:value="(v) => toggleSection(s.id, Boolean(v))"
 								/>
-								<FwbInput
-									:model-value="s.title"
-									size="sm"
-									wrapper-class="min-w-0 flex-1"
-									:placeholder="isCustomSection(s.id) ? 'Section name' : sectionLabel(s.id)"
-									:title="isCustomSection(s.id) ? 'Rename section' : `Rename “${sectionLabel(s.id)}” section`"
-									maxlength="60"
-									@update:model-value="(v) => renameSection(s.id, String(v))"
-								/>
-								<button
-									class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30 disabled:hover:bg-transparent"
+								<div class="min-w-0 flex-1">
+									<NInput
+										size="small"
+										:value="s.title"
+										:placeholder="isCustomSection(s.id) ? 'Section name' : sectionLabel(s.id)"
+										:title="isCustomSection(s.id) ? 'Rename section' : `Rename “${sectionLabel(s.id)}” section`"
+										:maxlength="60"
+										@update:value="(v) => renameSection(s.id, v)"
+									/>
+								</div>
+								<NButton
+									size="small"
+									circle
+									quaternary
 									title="Move up"
 									:disabled="sections.findIndex((x) => x.id === s.id) === 0"
 									@click="moveSection(s.id, -1)"
 								>
 									<Icon size="16"><ArrowUp16Regular /></Icon>
-								</button>
-								<button
-									class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30 disabled:hover:bg-transparent"
+								</NButton>
+								<NButton
+									size="small"
+									circle
+									quaternary
 									title="Move down"
 									:disabled="sections.findIndex((x) => x.id === s.id) === sections.length - 1"
 									@click="moveSection(s.id, 1)"
 								>
 									<Icon size="16"><ArrowDown16Regular /></Icon>
-								</button>
-								<button
+								</NButton>
+								<NButton
 									v-if="s.id !== 'summary'"
-									class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30 disabled:hover:bg-transparent"
+									size="small"
+									circle
+									:quaternary="sectionDirection(s.id) !== 'row'"
+									:color="sectionDirection(s.id) === 'row' ? accent : undefined"
+									:text-color="sectionDirection(s.id) === 'row' ? '#ffffff' : undefined"
 									:title="sectionDirection(s.id) === 'row' ? 'Use column layout' : 'Use row layout'"
-									:style="sectionDirection(s.id) === 'row' ? { backgroundColor: accent, color: '#fff' } : null"
 									@click="toggleDirection(s.id)"
 								>
 									<Icon size="16"><AlignSpaceAroundHorizontal20Regular /></Icon>
-								</button>
-								<button
+								</NButton>
+								<NButton
 									v-if="isCustomSection(s.id)"
-									class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-danger-soft hover:text-danger disabled:opacity-30 disabled:hover:bg-transparent"
+									size="small"
+									circle
+									quaternary
+									type="error"
 									title="Delete section everywhere (master + all profiles)"
 									@click="emit('delete-section', s.id)"
 								>
 									<Icon size="16"><Dismiss16Regular /></Icon>
-								</button>
+								</NButton>
 							</div>
 						</div>
 					</div>
 					<div class="flex gap-2">
-						<FwbButton size="sm" color="alternative" class="flex-1" @click="resetSections">
-							<Icon size="16"><ArrowReset20Regular /></Icon> Reset
-						</FwbButton>
-						<FwbButton size="sm" color="alternative" class="flex-1" @click="emit('add-section')">
-							<Icon size="16"><Add16Regular /></Icon> Add
-						</FwbButton>
+						<div class="flex-1">
+							<NButton size="small" secondary block @click="resetSections">
+								<span class="flex items-center gap-1">
+									<Icon size="16"><ArrowReset20Regular /></Icon>
+									Reset
+								</span>
+							</NButton>
+						</div>
+						<div class="flex-1">
+							<NButton size="small" secondary block @click="emit('add-section')">
+								<span class="flex items-center gap-1">
+									<Icon size="16"><Add16Regular /></Icon>
+									Add
+								</span>
+							</NButton>
+						</div>
 					</div>
 				</div>
-			</FwbDropdown>
+			</NPopover>
 			<!-- Zoom: out / percent / in -->
 			<div class="ml-auto flex shrink-0 items-center gap-1 text-xs text-body-subtle">
-				<button
-					type="button"
-					class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30 disabled:hover:bg-transparent"
+				<NButton
+					size="small"
+					circle
+					quaternary
 					title="Zoom out"
 					aria-label="Zoom out"
 					:disabled="zoom <= MIN_ZOOM"
 					@click="zoomOut"
 				>
 					<Icon size="16"><ZoomOut16Regular /></Icon>
-				</button>
-				<button
-					type="button"
-					class="min-w-14 rounded-md px-1 py-1 text-center font-medium tabular-nums transition hover:bg-neutral-tertiary"
-					title="Reset zoom to 100%"
-					@click="resetZoom"
-				>
-					{{ zoomPercent }}
-				</button>
-				<button
-					type="button"
-					class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30 disabled:hover:bg-transparent"
+				</NButton>
+				<NButton size="small" quaternary class="min-w-14" title="Reset zoom to 100%" @click="resetZoom">
+					<span class="tabular-nums">{{ zoomPercent }}</span>
+				</NButton>
+				<NButton
+					size="small"
+					circle
+					quaternary
 					title="Zoom in"
 					aria-label="Zoom in"
 					:disabled="zoom >= MAX_ZOOM"
 					@click="zoomIn"
 				>
 					<Icon size="16"><ZoomIn16Regular /></Icon>
-				</button>
+				</NButton>
 			</div>
 		</div>
 		<div

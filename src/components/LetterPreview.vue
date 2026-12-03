@@ -1,21 +1,26 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Icon } from '@vicons/utils'
-import { FwbDropdown, FwbSelect } from 'flowbite-vue'
+import { NButton, NInput, NPopover, NSelect } from 'naive-ui'
 import ModernLetterTemplate from './templates/letters/ModernLetterTemplate.vue'
 import ClassicLetterTemplate from './templates/letters/ClassicLetterTemplate.vue'
 import MinimalLetterTemplate from './templates/letters/MinimalLetterTemplate.vue'
 import {
 	ACCENTS,
+	CUSTOM_FONT_PREFIX,
 	FONTS,
 	PAPER_SIZES,
 	TEMPLATES,
+	customFontFamily,
+	fontLabel,
 	fontStack,
+	isCustomFont,
 	paperSizeLabel,
 	MAX_DENSITY,
 	MIN_DENSITY,
 	normalizeDensity,
 	normalizePaperSize,
+	sanitizeFontFamily,
 	templateFont,
 } from '../data/options'
 import type { Contact, Job } from '../data/types'
@@ -43,7 +48,7 @@ const template = computed({
 	},
 })
 
-const templateOptions = computed(() => TEMPLATES.map((t) => ({ value: t.id, name: `${t.name} — ${t.hint}` })))
+const templateOptions = computed(() => TEMPLATES.map((t) => ({ value: t.id, label: `${t.name} — ${t.hint}` })))
 const accent = computed({
 	get: (): string => props.job.letterAccent ?? ACCENTS[0],
 	set: (v: string) => {
@@ -56,6 +61,54 @@ const font = computed({
 		props.job.letterFont = v
 	},
 })
+const customFont = ref(isCustomFont(font.value) ? customFontFamily(font.value) : '')
+const customOpen = ref(isCustomFont(font.value))
+let customFontTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelCustomFont(): void {
+	if (customFontTimer) {
+		clearTimeout(customFontTimer)
+		customFontTimer = null
+	}
+}
+
+watch(font, (value) => {
+	if (isCustomFont(value)) {
+		const family = customFontFamily(value)
+		if (sanitizeFontFamily(customFont.value) !== family) customFont.value = family
+		customOpen.value = true
+	} else {
+		customOpen.value = false
+		cancelCustomFont()
+	}
+})
+
+// Debounced autosave: no Apply button. Enter/blur commit immediately.
+watch(customFont, () => {
+	if (!customOpen.value) return
+	cancelCustomFont()
+	customFontTimer = setTimeout(applyCustomFont, 400)
+})
+
+function selectPreset(id: string): void {
+	cancelCustomFont()
+	customOpen.value = false
+	font.value = id
+}
+
+function openCustomFont(): void {
+	customOpen.value = true
+	if (isCustomFont(font.value)) customFont.value = customFontFamily(font.value)
+}
+
+function applyCustomFont(): void {
+	cancelCustomFont()
+	const family = sanitizeFontFamily(customFont.value)
+	if (!family) return
+	font.value = `${CUSTOM_FONT_PREFIX}${family}`
+}
+
+onBeforeUnmount(cancelCustomFont)
 const density = computed({
 	get: (): number => props.job.letterDensity ?? 1,
 	set: (v: number) => {
@@ -68,6 +121,28 @@ const paperSize = computed({
 		props.job.letterPaperSize = normalizePaperSize(v)
 	},
 })
+
+// Toolbar overlay. It is closed on `beforeprint` because Naive teleports
+// overlay content to <body>, outside the print-hidden toolbar wrapper, and the
+// printed page must stay exactly the document.
+const styleOpen = ref(false)
+
+/** Match the previous dropdown panel: 16px of panel padding, not Naive's 8px/14px. */
+const popoverThemeOverrides = { padding: '16px' }
+
+/**
+ * Naive buttons are fixed-height and center their content. A font row shows two
+ * lines (name + hint) with the check trailing on the right, so it needs an auto
+ * height, inside padding and a spread-out row.
+ */
+const fontRowStyle = {
+	height: '40px',
+	minHeight: '40px',
+	padding: '4px 10px',
+	justifyContent: 'space-between',
+	boxSizing: 'border-box',
+	lineHeight: '1.2',
+}
 
 const activeComponent = computed(() => {
 	switch (template.value) {
@@ -113,6 +188,7 @@ function resetZoom(): void {
 }
 
 function handleBeforePrint(): void {
+	styleOpen.value = false
 	isPrinting.value = true
 }
 
@@ -188,26 +264,29 @@ onBeforeUnmount(() => {
 <template>
 	<div class="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
 		<div class="no-print mb-2 flex shrink-0 flex-wrap items-center gap-4">
-			<FwbDropdown placement="bottom" content-wrapper-class="w-[17rem] p-4">
+			<NPopover
+				v-model:show="styleOpen"
+				trigger="click"
+				placement="bottom-start"
+				:show-arrow="false"
+				:width="272"
+				:theme-overrides="popoverThemeOverrides"
+			>
 				<template #trigger>
-					<button
-						type="button"
-						class="inline-flex items-center justify-center gap-2 rounded-lg border border-default bg-neutral-primary px-3 py-1.5 text-[13px] font-medium text-body-subtle shadow-sm transition select-none hover:text-heading"
-						title="Letter accent color and font"
-					>
-						<div class="flex gap-2 items-center">
-							<div class="flex gap-1 items-center">
+					<NButton size="small" title="Letter accent color and font">
+						<span class="flex items-center gap-2">
+							<span class="flex items-center gap-1">
 								<Icon size="16"><PaintBrush16Regular /></Icon>
 								Style
-							</div>
-							<span class="mx-1 h-4 w-px bg-neutral-quaternary" aria-hidden="true"></span>
+							</span>
+							<span class="mx-1 h-4 w-px bg-current opacity-20" aria-hidden="true"></span>
 							<span class="h-3.5 w-3.5 rounded-full ring-1 ring-slate-900/15" :style="{ backgroundColor: accent }" />
 							<span v-if="template && font">
-								· {{ template[0].toUpperCase() + template.slice(1) }} · {{ font[0].toUpperCase() + font.slice(1) }} ·
-								{{ paperLabel }} · {{ densityPercent }}
+								· {{ template[0].toUpperCase() + template.slice(1) }} · {{ fontLabel(font) }} · {{ paperLabel }} ·
+								{{ densityPercent }}
 							</span>
-						</div>
-					</button>
+						</span>
+					</NButton>
 				</template>
 
 				<div class="space-y-4">
@@ -215,7 +294,12 @@ onBeforeUnmount(() => {
 						<p class="mb-2 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-body-subtle uppercase">
 							<Icon size="18"><Shapes16Regular /></Icon> Templates
 						</p>
-						<FwbSelect v-model="template" aria-label="Cover letter template" :options="templateOptions" />
+						<NSelect
+							v-model:value="template"
+							size="small"
+							aria-label="Cover letter template"
+							:options="templateOptions"
+						/>
 					</div>
 
 					<div>
@@ -227,19 +311,20 @@ onBeforeUnmount(() => {
 							role="group"
 							aria-label="Letter paper size"
 						>
-							<button
+							<NButton
 								v-for="p in PAPER_SIZES"
 								:key="p.id"
+								size="small"
+								block
 								:title="`${p.name} (${p.hint})`"
-								class="inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition select-none"
-								:class="
-									paperSize === p.id ? 'font-semibold text-white shadow-sm' : 'text-body-subtle hover:text-heading'
-								"
-								:style="paperSize === p.id ? { backgroundColor: accent } : null"
+								:quaternary="paperSize !== p.id"
+								:color="paperSize === p.id ? accent : undefined"
+								:text-color="paperSize === p.id ? '#ffffff' : undefined"
+								:strong="paperSize === p.id"
 								@click="paperSize = p.id"
 							>
 								{{ p.name }}
-							</button>
+							</NButton>
 						</div>
 						<p class="mt-1 text-[11px] text-body-subtle">{{ paperHint }}</p>
 					</div>
@@ -271,20 +356,18 @@ onBeforeUnmount(() => {
 							<Icon size="18"><Color16Regular /></Icon> Accent color
 						</p>
 						<div class="flex flex-wrap items-center gap-2">
-							<button
+							<span
 								v-for="c in ACCENTS"
 								:key="c"
-								type="button"
-								:title="c"
-								class="h-6 w-6 rounded-full ring-2 ring-offset-2 ring-offset-neutral-primary transition"
+								class="inline-flex rounded-full ring-2 ring-offset-2 ring-offset-neutral-primary transition"
 								:class="
 									accent === c
 										? 'ring-slate-400 dark:ring-slate-500'
 										: 'ring-transparent hover:ring-slate-300 dark:hover:ring-slate-600'
 								"
-								:style="{ backgroundColor: c }"
-								@click="accent = c"
-							/>
+							>
+								<NButton circle size="tiny" :color="c" :title="c" @click="accent = c" />
+							</span>
 						</div>
 					</div>
 
@@ -293,58 +376,87 @@ onBeforeUnmount(() => {
 							<Icon size="18"><TextFont16Regular /></Icon> Font
 						</p>
 						<div class="grid gap-1.5">
-							<button
+							<NButton
 								v-for="f in FONTS"
 								:key="f.id"
-								type="button"
-								class="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition"
-								:class="
-									font === f.id ? 'border-heading bg-neutral-secondary' : 'border-default hover:bg-neutral-secondary'
-								"
-								:style="{ fontFamily: fontStack(f.id) }"
-								@click="font = f.id"
+								block
+								size="small"
+								icon-placement="right"
+								:secondary="font === f.id"
+								:style="{ ...fontRowStyle, fontFamily: fontStack(f.id) }"
+								@click="selectPreset(f.id)"
 							>
-								<span class="min-w-0">
+								<span class="min-w-0 text-left">
 									<span class="block text-[13px] font-medium text-heading">{{ f.name }}</span>
 									<span class="block text-[11px] text-body-subtle">{{ f.hint }}</span>
 								</span>
-								<Icon v-if="font === f.id" size="14" class="shrink-0 text-heading" aria-hidden="true">
-									<Checkmark16Regular />
-								</Icon>
-							</button>
+								<template v-if="font === f.id" #icon>
+									<Icon size="14" class="shrink-0 text-heading" aria-hidden="true"><Checkmark16Regular /></Icon>
+								</template>
+							</NButton>
+							<div class="rounded-lg border" :class="customOpen ? 'border-brand-subtle' : 'border-default'">
+								<NButton
+									block
+									size="small"
+									icon-placement="right"
+									:bordered="false"
+									:secondary="customOpen"
+									:style="fontRowStyle"
+									@click="openCustomFont"
+								>
+									<span class="min-w-0 text-left">
+										<span class="block text-[13px] font-medium text-heading">Custom</span>
+										<span class="block text-[11px] text-body-subtle">Any installed font family</span>
+									</span>
+									<template v-if="isCustomFont(font)" #icon>
+										<Icon size="14" class="shrink-0 text-heading" aria-hidden="true"><Checkmark16Regular /></Icon>
+									</template>
+								</NButton>
+								<div v-if="customOpen" class="border-t border-default p-2">
+									<NInput
+										v-model:value="customFont"
+										size="small"
+										placeholder="Georgia, serif"
+										:input-props="{ 'aria-label': 'Custom font family' }"
+										@keyup.enter="applyCustomFont"
+										@blur="applyCustomFont"
+									/>
+									<p v-if="isCustomFont(font)" class="mt-1 flex items-center gap-1 text-[11px] text-heading">
+										<Icon size="12"><Checkmark16Regular /></Icon>
+										<span class="truncate">Using {{ fontLabel(font) }}</span>
+									</p>
+								</div>
+							</div>
 						</div>
 					</div>
 				</div>
-			</FwbDropdown>
+			</NPopover>
 			<div class="ml-auto flex shrink-0 items-center gap-1 text-xs text-body-subtle">
-				<button
-					type="button"
-					class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30"
+				<NButton
+					size="small"
+					circle
+					quaternary
 					title="Zoom out"
 					aria-label="Zoom out"
 					:disabled="zoom <= MIN_ZOOM"
 					@click="zoomOut"
 				>
 					<Icon size="16"><ZoomOut16Regular /></Icon>
-				</button>
-				<button
-					type="button"
-					class="min-w-14 rounded-md px-1 py-1 text-center font-medium tabular-nums transition hover:bg-neutral-tertiary"
-					title="Reset zoom to 100%"
-					@click="resetZoom"
-				>
-					{{ zoomPercent }}
-				</button>
-				<button
-					type="button"
-					class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30"
+				</NButton>
+				<NButton size="small" quaternary class="min-w-14" title="Reset zoom to 100%" @click="resetZoom">
+					<span class="tabular-nums">{{ zoomPercent }}</span>
+				</NButton>
+				<NButton
+					size="small"
+					circle
+					quaternary
 					title="Zoom in"
 					aria-label="Zoom in"
 					:disabled="zoom >= MAX_ZOOM"
 					@click="zoomIn"
 				>
 					<Icon size="16"><ZoomIn16Regular /></Icon>
-				</button>
+				</NButton>
 			</div>
 		</div>
 		<div

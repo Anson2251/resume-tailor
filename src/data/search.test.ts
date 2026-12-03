@@ -38,6 +38,8 @@ describe('excerptFor', () => {
 		const hit = excerptFor('Vue and React, Vue again', normalizeQuery('vue'))
 		expect(hit?.matchCount).toBe(2)
 		expect(hit?.segments.filter((s) => s.hit).map((s) => s.text)).toEqual(['Vue', 'Vue'])
+		expect(hit?.text).toBe('Vue and React, Vue again')
+		expect(hit?.patterns).toEqual(['Vue'])
 		expect(hit?.truncatedBefore).toBe(false)
 		expect(hit?.truncatedAfter).toBe(false)
 	})
@@ -49,6 +51,8 @@ describe('excerptFor', () => {
 		expect(hit?.truncatedBefore).toBe(true)
 		expect(hit?.truncatedAfter).toBe(true)
 		expect(hit?.segments.filter((s) => s.hit).map((s) => s.text)).toEqual(['needle'])
+		expect(hit?.text).toContain('needle')
+		expect(hit?.patterns).toEqual(['needle'])
 	})
 })
 
@@ -76,6 +80,8 @@ describe('searchDocuments', () => {
 		]
 		const hits = searchDocuments(docs, 'vue')
 		expect(hits.map((h) => h.id)).toEqual(['twice', 'once'])
+		expect(hits[0].fields[0].text).toBe('vue and vue')
+		expect(hits[0].fields[0].patterns).toEqual(['vue'])
 	})
 
 	it('keeps structured meta separate from content excerpts', () => {

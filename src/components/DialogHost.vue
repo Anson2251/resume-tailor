@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { FwbButton, FwbInput, FwbModal } from 'flowbite-vue'
+import { NButton, NInput, NModal } from 'naive-ui'
 import { acceptDialog, ackNotify, dialogQueue, dismissDialog, submitPrompt } from '../data/dialogs'
 import StreamMarkdown from './StreamMarkdown.vue'
 
@@ -17,6 +17,23 @@ watch(
 	{ immediate: true },
 )
 
+/**
+ * NModal reports every internal close (mask, Esc, the header ×) through
+ * `update:show`; each one resolves the queue head as dismissed, like the old
+ * close handler. Answering a dialog mutates the queue instead, so `:show` follows
+ * the next queued dialog without ever emitting this event.
+ */
+function onUpdateShow(show: boolean): void {
+	if (!show) dismissDialog()
+}
+
+/** The old modal came in md/lg widths; the card preset takes an explicit width. */
+const modalWidth = computed(() =>
+	current.value && current.value.kind !== 'prompt' && current.value.markdown
+		? 'min(512px, calc(100vw - 32px))'
+		: 'min(448px, calc(100vw - 32px))',
+)
+
 function onEnter(): void {
 	const next = current.value
 	if (!next) return
@@ -27,42 +44,47 @@ function onEnter(): void {
 </script>
 
 <template>
-	<FwbModal v-if="current" :size="current.kind !== 'prompt' && current.markdown ? 'lg' : 'md'" @close="dismissDialog">
+	<NModal
+		:show="!!current"
+		preset="card"
+		closable
+		:bordered="false"
+		:mask-closable="true"
+		:close-on-esc="true"
+		:style="{ width: modalWidth }"
+		@update:show="onUpdateShow"
+	>
 		<template #header>
-			<h3 class="text-base font-semibold">{{ current.title }}</h3>
+			<h3 v-if="current" class="text-base font-semibold">{{ current.title }}</h3>
 		</template>
-		<template #body>
+		<template v-if="current">
 			<template v-if="current.kind === 'prompt'">
 				<p v-if="current.label" class="text-sm text-body-subtle">{{ current.label }}</p>
-				<FwbInput
-					v-model="draft"
-					:placeholder="current.placeholder"
-					:maxlength="current.maxLength"
-					class="mt-3"
-					@keyup.enter="onEnter"
-					@keyup.escape="dismissDialog"
-				/>
+				<div class="mt-3">
+					<NInput
+						v-model:value="draft"
+						:placeholder="current.placeholder"
+						:maxlength="current.maxLength"
+						@keyup.enter="onEnter"
+					/>
+				</div>
 			</template>
 			<StreamMarkdown v-else-if="current.markdown" :text="current.body" />
 			<p v-else class="text-sm text-body-subtle">{{ current.body }}</p>
 		</template>
 		<template #footer>
-			<div class="flex justify-end gap-2">
-				<FwbButton v-if="current.kind === 'notify'" @click="ackNotify">OK</FwbButton>
+			<div v-if="current" class="flex justify-end gap-2">
+				<NButton v-if="current.kind === 'notify'" type="primary" @click="ackNotify">OK</NButton>
 				<template v-else>
-					<FwbButton color="alternative" @click="dismissDialog">Cancel</FwbButton>
-					<FwbButton
-						v-if="current.kind === 'confirm'"
-						:color="current.danger ? 'red' : 'default'"
-						@click="acceptDialog"
-					>
+					<NButton secondary @click="dismissDialog">Cancel</NButton>
+					<NButton v-if="current.kind === 'confirm'" :type="current.danger ? 'error' : 'primary'" @click="acceptDialog">
 						{{ current.confirmLabel }}
-					</FwbButton>
-					<FwbButton v-else :disabled="!draft.trim()" @click="submitPrompt(draft)">
+					</NButton>
+					<NButton v-else type="primary" :disabled="!draft.trim()" @click="submitPrompt(draft)">
 						{{ current.confirmLabel }}
-					</FwbButton>
+					</NButton>
 				</template>
 			</div>
 		</template>
-	</FwbModal>
+	</NModal>
 </template>

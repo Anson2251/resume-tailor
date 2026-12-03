@@ -34,6 +34,24 @@ export function resolvePaneViews(a: PaneView, b: PaneView): [PaneView, PaneView]
 	return [a, b]
 }
 
+/**
+ * Apply a pane-header selection. If the requested view already occupies the
+ * other pane, swap the two views so the chosen panel appears on the side the
+ * user picked. Preview is exempt: two preview panes are legitimate (their tabs
+ * are kept distinct by syncPreviewTabs), so selecting preview never swaps.
+ */
+export function selectPaneView(current: [PaneView, PaneView], which: 'a' | 'b', view: PaneView): [PaneView, PaneView] {
+	const [a, b] = current
+	const currentView = which === 'a' ? a : b
+	const otherView = which === 'a' ? b : a
+	if (view === currentView) return [a, b]
+	if (view !== 'preview' && view === otherView) {
+		// Swap: the requested view moves here, the previous view moves across.
+		return resolvePaneViews(which === 'a' ? view : currentView, which === 'b' ? view : currentView)
+	}
+	return resolvePaneViews(which === 'a' ? view : a, which === 'b' ? view : b)
+}
+
 /** Child indices from the entry message down to the leaf (wisp thread_decisions). */
 export function decisionsForLeaf(t: ChatThread, leafId: string): number[] {
 	const path: string[] = []

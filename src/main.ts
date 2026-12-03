@@ -1,7 +1,7 @@
 import { createApp } from 'vue'
-import App from './App.vue'
+import AppThemeProvider from './components/AppThemeProvider.vue'
 import './style.css'
-import { initFlowbite } from 'flowbite'
+import { openExternalUrl } from './data/persistence'
 
 // Tag the OS for Electron title-bar CSS (top strip for the OS controls).
 if (window.electronAPI?.platform) {
@@ -13,9 +13,23 @@ window.electronAPI?.onFullscreenChanged?.((fullscreen) => {
 	document.body.dataset.electronFullscreen = fullscreen ? 'true' : 'false'
 })
 
-const app = createApp(App)
+// External links rendered as plain anchors (markdown in the resume/letter
+// preview, agent chat) would navigate the Electron window away from the app.
+// Catch them here and hand the URL to the system browser instead.
+if (window.electronAPI?.isElectron) {
+	document.addEventListener('click', (event) => {
+		if (event.defaultPrevented || event.button !== 0) return
+		const anchor = (event.target as Element | null)?.closest?.('a[href]')
+		if (!(anchor instanceof HTMLAnchorElement)) return
+		const href = anchor.href
+		if (!/^https?:\/\//i.test(href)) return
+		event.preventDefault()
+		openExternalUrl(href)
+	})
+}
+
+const app = createApp(AppThemeProvider)
 app.mount('#app')
-initFlowbite()
 
 // Remove the static boot splash once Vue has mounted; AppSplash takes over
 // until the workspace file has loaded.

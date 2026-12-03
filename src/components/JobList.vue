@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { Icon } from '@vicons/utils'
-import { FwbButton, FwbFileInput, FwbInput, FwbModal } from 'flowbite-vue'
+import { NButton, NInput, NModal, NUpload } from 'naive-ui'
+import type { UploadFileInfo } from 'naive-ui'
 import { Copy16Regular, Dismiss16Regular, Edit16Regular } from '../data/icons'
 import type { Job, MasterResume } from '../data/types'
 
@@ -41,7 +41,8 @@ function statusOf(job: Job): { dot: string; label: string } {
 const showNew = ref(false)
 const company = ref('')
 const role = ref('')
-const file = ref<File | File[] | null>(null)
+const file = ref<File | null>(null)
+const uploadFiles = ref<UploadFileInfo[]>([])
 const fileError = ref('')
 
 const showEdit = ref(false)
@@ -51,21 +52,27 @@ const editName = ref('')
 const editCompany = ref('')
 const editRole = ref('')
 
-watch(file, (picked) => {
-	const f = Array.isArray(picked) ? picked[0] : picked
+/** Local-only pick: NUpload never uploads (`default-upload` is off). */
+function onFileChange(data: { file: UploadFileInfo }): void {
+	const picked = data.file.file ?? null
 	fileError.value = ''
-	if (f && f.size > 10 * 1024 * 1024) {
+	if (picked && picked.size > 10 * 1024 * 1024) {
 		fileError.value = 'That PDF is larger than 10MB.'
 		file.value = null
+		uploadFiles.value = []
+		return
 	}
-})
+	file.value = picked
+	uploadFiles.value = picked ? [data.file] : []
+}
 
 function submitNew(): void {
-	const f = (Array.isArray(file.value) ? file.value[0] : file.value) ?? null
-	emit('create', { company: company.value.trim(), role: role.value.trim(), file: f })
+	emit('create', { company: company.value.trim(), role: role.value.trim(), file: file.value })
 	company.value = ''
 	role.value = ''
 	file.value = null
+	uploadFiles.value = []
+	fileError.value = ''
 	showNew.value = false
 }
 
@@ -97,9 +104,9 @@ function rowClass(active: boolean): string {
 </script>
 
 <template>
-	<div class="no-print flex min-h-0 flex-col gap-4">
+	<div class="no-print flex min-h-0 flex-col gap-4 pr-8">
 		<!-- Level 1: the shared source of truth (no JD, no tailoring of its own). -->
-		<section>
+		<section class="sticky top-0 bg-neutral-secondary pb-2">
 			<span class="px-1 text-xs font-semibold tracking-wide text-body-subtle uppercase">Master</span>
 			<div
 				v-if="masterJob"
@@ -124,20 +131,24 @@ function rowClass(active: boolean): string {
 					</span>
 				</span>
 				<span class="hidden shrink-0 group-hover:flex">
-					<FwbButton outline size="xs" square title="Edit" @click.stop="openEdit(masterJob)">
-						<Icon size="16"><Edit16Regular /></Icon>
-					</FwbButton>
+					<NButton size="tiny" secondary title="Edit" @click.stop="openEdit(masterJob)">
+						<template #icon>
+							<Icon size="16"><Edit16Regular /></Icon>
+						</template>
+					</NButton>
 				</span>
 			</div>
 		</section>
 
 		<!-- Level 2: tailored applications, each a view over the master. -->
 		<section class="flex min-h-0 flex-col">
-			<div class="flex items-center justify-between px-1">
+			<div class="flex items-center justify-between px-1 sticky top-21 bg-neutral-secondary">
 				<span class="text-xs font-semibold tracking-wide text-body-subtle uppercase">
 					Jobs<span v-if="jobProfiles.length"> · {{ jobProfiles.length }}</span>
 				</span>
-				<FwbButton size="xs" class="m-1" outline @click="showNew = true">+ New job</FwbButton>
+				<span class="m-1">
+					<NButton size="tiny" secondary @click="showNew = true">+ New job</NButton>
+				</span>
 			</div>
 			<div class="flex min-h-0 flex-col gap-1 overflow-y-auto">
 				<div
@@ -156,15 +167,21 @@ function rowClass(active: boolean): string {
 						{{ job.company || 'Untitled' }} — {{ job.jobTitleTarget || job.name }}
 					</span>
 					<span class="hidden shrink-0 gap-1 group-hover:flex">
-						<FwbButton outline size="xs" square title="Duplicate job" @click.stop="emit('duplicate', job.id)">
-							<Icon size="16"><Copy16Regular /></Icon>
-						</FwbButton>
-						<FwbButton outline size="xs" square title="Edit job" @click.stop="openEdit(job)">
-							<Icon size="16"><Edit16Regular /></Icon>
-						</FwbButton>
-						<FwbButton color="red" outline size="xs" square title="Delete job" @click.stop="emit('remove', job.id)">
-							<Icon size="16"><Dismiss16Regular /></Icon>
-						</FwbButton>
+						<NButton size="tiny" secondary title="Duplicate job" @click.stop="emit('duplicate', job.id)">
+							<template #icon>
+								<Icon size="16"><Copy16Regular /></Icon>
+							</template>
+						</NButton>
+						<NButton size="tiny" secondary title="Edit job" @click.stop="openEdit(job)">
+							<template #icon>
+								<Icon size="16"><Edit16Regular /></Icon>
+							</template>
+						</NButton>
+						<NButton size="tiny" secondary type="error" title="Delete job" @click.stop="emit('remove', job.id)">
+							<template #icon>
+								<Icon size="16"><Dismiss16Regular /></Icon>
+							</template>
+						</NButton>
 					</span>
 				</div>
 				<p
@@ -174,66 +191,95 @@ function rowClass(active: boolean): string {
 					No applications yet — create a job to tailor the master for a role.
 				</p>
 			</div>
-			<FwbButton
-				v-if="!activeIsMaster"
-				size="xs"
-				outline
-				class="mt-1 self-start w-full border-none"
-				@click="emit('clear-overrides')"
-			>
-				Reset active job customizations
-			</FwbButton>
+			<div v-if="!activeIsMaster" class="mt-1">
+				<NButton size="tiny" secondary block @click="emit('clear-overrides')">Reset active job customizations</NButton>
+			</div>
 		</section>
 
-		<FwbModal v-if="showNew" size="md" @close="showNew = false">
+		<NModal
+			v-model:show="showNew"
+			preset="card"
+			:bordered="false"
+			:style="{ width: '480px', maxWidth: 'calc(100vw - 32px)' }"
+		>
 			<template #header>
 				<h3 class="text-base font-semibold">New job</h3>
 			</template>
-			<template #body>
-				<div class="flex flex-col gap-4">
-					<FwbInput v-model="company" label="Company" placeholder="Acme Inc." />
-					<FwbInput v-model="role" label="Role" placeholder="Frontend Engineer" />
-					<div>
-						<FwbFileInput v-model="file" label="Job description (PDF)" accept="application/pdf,.pdf" />
-						<p v-if="fileError" class="mt-1 text-xs text-danger">{{ fileError }}</p>
-						<p v-else class="mt-1 text-xs text-body-subtle">
-							The JD text is read-only — replaced by uploading a new file.
-						</p>
+			<div class="flex flex-col gap-4">
+				<label class="flex flex-col gap-1">
+					<span class="text-[13px] font-medium text-body">Company</span>
+					<NInput v-model:value="company" placeholder="Acme Inc." />
+				</label>
+				<label class="flex flex-col gap-1">
+					<span class="text-[13px] font-medium text-body">Role</span>
+					<NInput v-model:value="role" placeholder="Frontend Engineer" />
+				</label>
+				<div>
+					<span class="block text-[13px] font-medium text-body">Job description (PDF)</span>
+					<div class="mt-1 flex items-center gap-2">
+						<span class="inline-flex shrink-0">
+							<NUpload
+								v-model:file-list="uploadFiles"
+								accept="application/pdf,.pdf"
+								:default-upload="false"
+								:show-file-list="false"
+								@change="onFileChange"
+							>
+								<NButton size="small" secondary>Choose PDF</NButton>
+							</NUpload>
+						</span>
+						<span class="min-w-0 flex-1 truncate text-xs text-body-subtle">{{ file?.name || 'No PDF selected' }}</span>
 					</div>
+					<p v-if="fileError" class="mt-1 text-xs text-danger">{{ fileError }}</p>
+					<p v-else class="mt-1 text-xs text-body-subtle">
+						The JD text is read-only — replaced by uploading a new file.
+					</p>
 				</div>
-			</template>
+			</div>
 			<template #footer>
 				<div class="flex justify-end gap-2">
-					<FwbButton color="alternative" @click="showNew = false">Cancel</FwbButton>
-					<FwbButton @click="submitNew">Create job</FwbButton>
+					<NButton secondary @click="showNew = false">Cancel</NButton>
+					<NButton type="primary" @click="submitNew">Create job</NButton>
 				</div>
 			</template>
-		</FwbModal>
+		</NModal>
 
-		<FwbModal v-if="showEdit" size="md" @close="showEdit = false">
+		<NModal
+			v-model:show="showEdit"
+			preset="card"
+			:bordered="false"
+			:style="{ width: '480px', maxWidth: 'calc(100vw - 32px)' }"
+		>
 			<template #header>
 				<h3 class="text-base font-semibold">{{ editIsMaster ? 'Edit master' : 'Edit job' }}</h3>
 			</template>
-			<template #body>
-				<div class="flex flex-col gap-4">
-					<template v-if="!editIsMaster">
-						<FwbInput v-model="editCompany" label="Company" placeholder="Acme Inc." />
-						<FwbInput v-model="editRole" label="Role" placeholder="Frontend Engineer" />
-					</template>
-					<div>
-						<FwbInput v-model="editName" label="Name" placeholder="Frontend Engineer" />
-						<p class="mt-1 text-xs text-body-subtle">
-							{{ editIsMaster ? 'The master label.' : 'Labels this job when company or role is blank.' }}
-						</p>
-					</div>
+			<div class="flex flex-col gap-4">
+				<template v-if="!editIsMaster">
+					<label class="flex flex-col gap-1">
+						<span class="text-[13px] font-medium text-body">Company</span>
+						<NInput v-model:value="editCompany" placeholder="Acme Inc." />
+					</label>
+					<label class="flex flex-col gap-1">
+						<span class="text-[13px] font-medium text-body">Role</span>
+						<NInput v-model:value="editRole" placeholder="Frontend Engineer" />
+					</label>
+				</template>
+				<div>
+					<label class="flex flex-col gap-1">
+						<span class="text-[13px] font-medium text-body">Name</span>
+						<NInput v-model:value="editName" placeholder="Frontend Engineer" />
+					</label>
+					<p class="mt-1 text-xs text-body-subtle">
+						{{ editIsMaster ? 'The master label.' : 'Labels this job when company or role is blank.' }}
+					</p>
 				</div>
-			</template>
+			</div>
 			<template #footer>
 				<div class="flex justify-end gap-2">
-					<FwbButton color="alternative" @click="showEdit = false">Cancel</FwbButton>
-					<FwbButton @click="submitEdit">Save</FwbButton>
+					<NButton secondary @click="showEdit = false">Cancel</NButton>
+					<NButton type="primary" @click="submitEdit">Save</NButton>
 				</div>
 			</template>
-		</FwbModal>
+		</NModal>
 	</div>
 </template>

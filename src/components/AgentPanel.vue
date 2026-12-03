@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { FwbButton, FwbDropdown, FwbInput, FwbTextarea } from 'flowbite-vue'
+import { NButton, NInput, NPopover } from 'naive-ui'
 import { Icon } from '@vicons/utils'
 import { JsonTreeView } from 'json-tree-view-vue3'
 import 'json-tree-view-vue3/style.css'
@@ -335,6 +335,11 @@ const sessions = computed<SessionOption[]>(() =>
 
 const currentTitle = computed(() => conversationTitle(convo.value))
 
+/** Session menu mirrors the old dropdown's close-inside behavior: picking a row
+ * closes it, while the rename field and the row actions stop the click and stay
+ * open. */
+const sessionMenuOpen = ref(false)
+
 function selectSession(id: string): void {
 	if (id === convo.value.id || chat.sending.value) return
 	props.job.activeConversationId = id
@@ -650,7 +655,7 @@ function saveEdit(id: string): void {
 				and in this session only on web.
 			</p>
 			<div class="no-print flex items-center gap-2">
-				<FwbButton size="sm" @click="emit('open-settings')">Open settings</FwbButton>
+				<NButton size="small" type="primary" @click="emit('open-settings')">Open settings</NButton>
 			</div>
 		</div>
 		<div
@@ -671,10 +676,10 @@ function saveEdit(id: string): void {
 				Pick a provider and model in Settings, then add its API key. Mira brings the models — you bring the key (BYOK).
 			</p>
 			<div class="no-print flex items-center gap-2">
-				<FwbButton size="sm" @click="emit('open-settings')">Open settings</FwbButton>
-				<FwbButton v-if="isConfigured" size="sm" color="alternative" @click="void refreshKeyState()">
+				<NButton size="small" type="primary" @click="emit('open-settings')">Open settings</NButton>
+				<NButton v-if="isConfigured" size="small" secondary @click="void refreshKeyState()">
 					I&rsquo;ve added it — check again
-				</FwbButton>
+				</NButton>
 			</div>
 		</div>
 		<template v-else>
@@ -699,13 +704,15 @@ function saveEdit(id: string): void {
 							</button>
 							<div v-if="group.kind === 'user'" class="min-w-0 rounded-lg bg-brand px-3 py-2 text-sm text-white">
 								<template v-if="editingId === group.msgs[0].id">
-									<FwbTextarea
-										v-model="editDraft"
-										class="mb-1"
-										:rows="3"
-										:disabled="chat.sending.value"
-										@keyup.escape="cancelEdit"
-									/>
+									<div class="mb-1">
+										<NInput
+											v-model:value="editDraft"
+											type="textarea"
+											:autosize="{ minRows: 3, maxRows: 8 }"
+											:disabled="chat.sending.value"
+											@keyup.escape="cancelEdit"
+										/>
+									</div>
 									<div class="no-print flex justify-end gap-1">
 										<button
 											class="inline-flex items-center justify-center rounded-lg px-2 py-0.5 text-xs font-medium text-white transition hover:bg-white/10"
@@ -920,7 +927,14 @@ function saveEdit(id: string): void {
 				</div>
 
 				<div class="no-print flex items-center justify-between gap-1 text-xs text-body-subtle">
-					<FwbDropdown close-inside placement="top">
+					<NPopover
+						:show="sessionMenuOpen"
+						trigger="click"
+						placement="top-start"
+						:show-arrow="false"
+						:content-style="{ padding: '4px' }"
+						@update:show="sessionMenuOpen = $event"
+					>
 						<template #trigger>
 							<button
 								class="inline-flex max-w-52 items-center gap-1 truncate rounded-lg px-2 py-1 text-xs font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
@@ -933,7 +947,10 @@ function saveEdit(id: string): void {
 								<Icon size="16" class="shrink-0"><ChevronDown16Regular /></Icon>
 							</button>
 						</template>
-						<div class="flex max-h-64 min-w-64 flex-col gap-1 overflow-y-auto p-1">
+						<div
+							class="no-print flex max-h-64 min-w-64 flex-col gap-1 overflow-y-auto"
+							@click="sessionMenuOpen = false"
+						>
 							<button
 								type="button"
 								class="inline-flex w-full items-center justify-start gap-1 rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading"
@@ -957,12 +974,11 @@ function saveEdit(id: string): void {
 									@click.stop
 									@mousedown.stop
 								>
-									<FwbInput
-										v-model="renameDraft"
-										size="sm"
-										wrapper-class="min-w-0 flex-1"
+									<NInput
+										v-model:value="renameDraft"
+										size="small"
 										:placeholder="s.title"
-										maxlength="120"
+										:maxlength="120"
 										autofocus
 										@keyup.enter="commitRenameOnEnter($event, s.id)"
 										@keyup.escape="renamingId = null"
@@ -1006,7 +1022,7 @@ function saveEdit(id: string): void {
 								</template>
 							</div>
 						</div>
-					</FwbDropdown>
+					</NPopover>
 					<span v-if="thinkingPillLabel || isConfigured">
 						<span v-if="thinkingPillLabel" :title="`${thinkingPillLabel}`"
 							>{{ thinkingPillLabel.split(' ').pop()?.toLocaleUpperCase() }} ·
@@ -1015,23 +1031,20 @@ function saveEdit(id: string): void {
 						<span v-if="usageLabel" :title="usageTitle" :class="usageTextClass"> · {{ usageLabel }}</span>
 					</span>
 					<span v-else class="ml-auto">No model configured — open settings to choose one.</span>
-					<div>
-						<FwbButton v-if="chat.sending.value" color="alternative" class="shrink-0 self-end" @click="chat.stop()">
-							Stop
-						</FwbButton>
-						<FwbButton
+					<div class="shrink-0 self-end">
+						<NButton v-if="chat.sending.value" secondary @click="chat.stop()">Stop</NButton>
+						<NButton
 							v-else
-							color="default"
-							square
-							size="md"
-							class="shrink-0 self-end"
+							type="primary"
 							title="Send"
 							aria-label="Send message"
 							:disabled="!input.trim()"
 							@click="send"
 						>
-							<Icon size="16"><Send16Regular /></Icon>
-						</FwbButton>
+							<template #icon>
+								<Icon size="16"><Send16Regular /></Icon>
+							</template>
+						</NButton>
 					</div>
 				</div>
 
@@ -1052,14 +1065,16 @@ function saveEdit(id: string): void {
 				</div>
 
 				<div class="no-print flex gap-2">
-					<FwbTextarea
-						v-model="input"
-						:rows="2"
-						wrapper-class="min-w-0 flex-1"
-						placeholder="Ask the agent… (Enter to send)"
-						:disabled="chat.sending.value"
-						@keyup.enter.exact.prevent="sendOnEnter"
-					/>
+					<div class="min-w-0 flex-1">
+						<NInput
+							v-model:value="input"
+							type="textarea"
+							:autosize="{ minRows: 2, maxRows: 8 }"
+							placeholder="Ask the agent… (Enter to send)"
+							:disabled="chat.sending.value"
+							@keyup.enter.exact.prevent="sendOnEnter"
+						/>
+					</div>
 				</div>
 			</div>
 		</template>

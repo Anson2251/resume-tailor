@@ -4,8 +4,9 @@ import { DEFAULT_SECTION_ORDER, SECTION_KEYS, customSectionTitle, isSectionKey, 
 import type { ContentItem, MasterResume, Profile } from '../data/types'
 
 /**
- * Anchor rail for the editing form, fixed to the window (left edge, vertically
- * centered). One longer line per section plus a shorter line per item inside it
+ * Anchor rail for the editing form, fixed beside the card column and teleported
+ * to <body> by ResumeForm so the pane's overflow cannot clip its hover list.
+ * One longer line per section plus a shorter line per item inside it
  * (experience roles, projects, schools, skill groups) — all left-aligned. The
  * current anchor shows by color only, no width change. Hovering (or focusing)
  * the rail opens a popup with every anchor name; clicking jumps to that card.
@@ -17,8 +18,10 @@ const props = withDefaults(
 		profile: Profile
 		master: MasterResume
 		accent?: string
+		/** Fixed viewport offset (px) from ResumeForm's column measurement. */
+		left?: number
 	}>(),
-	{ accent: '#4f46e5' },
+	{ accent: '#4f46e5', left: 16 },
 )
 
 // The active anchor is derived purely from the scrolled position — the nav
@@ -192,12 +195,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<nav class="no-print fixed top-1/2 left-1 z-30 hidden -translate-y-1/2 lg:block" aria-label="Form sections">
+	<nav
+		class="no-print fixed top-1/2 z-30 hidden -translate-y-1/2 lg:block"
+		:style="{ left: `${left}px` }"
+		aria-label="Form sections"
+	>
 		<div
 			class="relative flex flex-col items-start gap-2 rounded-full px-2.5 py-4 transition-all duration-200"
 			:class="
 				open
-					? 'bg-neutral-primary/85 opacity-100 shadow-xl ring-1 ring-slate-900/10 backdrop-blur dark:ring-white/10'
+					? 'bg-neutral-primary opacity-100 shadow-xl ring-1 ring-slate-900/10 dark:ring-white/10'
 					: 'bg-transparent opacity-40 ring-1 ring-transparent'
 			"
 			@mouseenter="open = true"
@@ -238,7 +245,7 @@ onBeforeUnmount(() => {
 			</template>
 			<!-- Hover popup with anchor names -->
 			<div
-				class="absolute top-1/2 left-full ml-3 max-h-[70vh] w-60 -translate-y-1/2 overflow-y-auto rounded-2xl bg-neutral-primary/95 p-2 shadow-2xl ring-1 ring-slate-900/10 backdrop-blur transition-all duration-150 dark:ring-white/10"
+				class="absolute top-1/2 left-full ml-3 max-h-[70vh] w-60 -translate-y-1/2 overflow-y-auto rounded-2xl bg-neutral-primary p-2 shadow-2xl ring-1 ring-slate-900/10 transition-all duration-150 dark:ring-white/10"
 				:class="open ? 'visible translate-x-0 opacity-100' : 'invisible -translate-x-1 opacity-0'"
 			>
 				<template v-for="group in groups" :key="group.id">

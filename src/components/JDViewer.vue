@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { FwbButton, FwbFileInput } from 'flowbite-vue'
+import { NButton, NUpload, NUploadDragger } from 'naive-ui'
+import type { UploadOnChange } from 'naive-ui'
 import { attachJdPdf, loadJdPdf, jdBlobUrl } from '../agent/jd'
 import type { Job } from '../data/types'
 
@@ -17,8 +18,6 @@ const loading = ref(false)
 const busy = ref(false)
 const notice = ref('')
 const missing = ref(false)
-const picked = ref<File | File[] | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
 
 function revoke(): void {
 	if (blobUrl.value) URL.revokeObjectURL(blobUrl.value)
@@ -47,13 +46,12 @@ async function load(): Promise<void> {
 watch(() => [props.job.id, props.job.jdSource?.pdfRefId, props.job.jdSource?.extractedAt], load, { immediate: true })
 onBeforeUnmount(revoke)
 
-async function onPick(file: File | File[] | null): Promise<void> {
-	const f = Array.isArray(file) ? file[0] : file
-	if (!f || busy.value) return
+async function onPick(file: File | null): Promise<void> {
+	if (!file || busy.value) return
 	notice.value = ''
 	busy.value = true
 	try {
-		const res = await attachJdPdf(props.job, f)
+		const res = await attachJdPdf(props.job, file)
 		// load() clears the notice first, so report the result after it.
 		await load()
 		if (res.error) notice.value = res.error
@@ -66,19 +64,14 @@ async function onPick(file: File | File[] | null): Promise<void> {
 		notice.value = 'Could not read that PDF.'
 	} finally {
 		busy.value = false
-		picked.value = null
 	}
 }
 
-watch(picked, (file) => {
-	if (file) void onPick(file)
-})
-
-function onNativePick(event: Event): void {
-	const input = event.target as HTMLInputElement | null
-	const f = input?.files?.[0]
-	if (input) input.value = ''
-	if (f) void onPick(f)
+// NUpload keeps its own file list; we only care about the picked file and
+// nothing is uploaded (`default-upload` is off). Ignore entries without a File.
+const onUploadChange: UploadOnChange = ({ file }) => {
+	if (!file.file) return
+	void onPick(file.file)
 }
 </script>
 
@@ -91,33 +84,57 @@ function onNativePick(event: Event): void {
 			Master holds the shared content — it has no JD. Select a job to attach its posting.
 		</div>
 		<div class="no-print flex flex-nowrap items-center gap-2">
-			<span v-if="job.jdSource" class="flex flex-1 flex-nowrap text-xs text-nowrap text-body-subtle">
-				<span class="truncate">{{ job.jdSource.filename }}</span> · {{ job.jdSource.pageCount }} pages
-			</span>
-			<FwbButton
-				v-if="job.jdSource"
-				size="xs"
-				color="alternative"
-				class="text-nowrap"
-				:disabled="busy"
-				@click="fileInput?.click()"
-			>
-				{{ busy ? 'Reading…' : 'Replace JD' }}
-			</FwbButton>
-			<input ref="fileInput" type="file" accept="application/pdf,.pdf" class="hidden" @change="onNativePick" />
+			<template v-if="job.jdSource">
+				<span class="flex flex-1 flex-nowrap text-xs text-nowrap text-body-subtle">
+					<span class="truncate">{{ job.jdSource.filename }}</span> · {{ job.jdSource.pageCount }} pages
+				</span>
+				<div class="shrink-0">
+					<NUpload
+						:default-upload="false"
+						:show-file-list="false"
+						accept="application/pdf,.pdf"
+						:disabled="busy"
+						@change="onUploadChange"
+					>
+						<NButton size="tiny" secondary class="text-nowrap" :disabled="busy">
+							{{ busy ? 'Reading…' : 'Replace JD' }}
+						</NButton>
+					</NUpload>
+				</div>
+			</template>
 		</div>
-		<fwb-file-input
+		<NUpload
 			v-if="!job.jdSource && job.kind !== 'master'"
-			v-model="picked"
-			dropzone
+			:default-upload="false"
+			:show-file-list="false"
 			accept="application/pdf,.pdf"
 			:disabled="busy || loading"
+			@change="onUploadChange"
 		>
-			<template #dropzonePlaceholder>
-				<span class="font-semibold">{{ busy ? 'Reading…' : 'Click to upload' }}</span>
-				{{ busy ? '' : 'the JD PDF or drag and drop' }}
-			</template>
-		</fwb-file-input>
+			<NUploadDragger>
+				<div class="flex min-h-44 flex-col items-center justify-center gap-2">
+					<svg
+						aria-hidden="true"
+						class="size-8 text-body-subtle"
+						fill="none"
+						viewBox="0 0 20 16"
+						xmlns="http://www.w3.org/2000/svg"
+					>
+						<path
+							d="M13 13h3a3 3 0 0 0 0-6h-.025A5.56 5.56 0 0 0 16 6.5 5.5 5.5 0 0 0 5.207 5.021C5.137 5.017 5.071 5 5 5a4 4 0 0 0 0 8h2.167M10 15V6m0 0L8 8m2-2 2 2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							stroke-width="2"
+							stroke="currentColor"
+						/>
+					</svg>
+					<p class="text-sm text-body-subtle">
+						<span class="font-semibold">{{ busy ? 'Reading…' : 'Click to upload' }}</span>
+						{{ busy ? '' : 'the JD PDF or drag and drop' }}
+					</p>
+				</div>
+			</NUploadDragger>
+		</NUpload>
 		<p v-if="notice" class="text-xs text-amber-600">{{ notice }}</p>
 		<div v-if="loading" class="text-sm text-body-subtle">Loading PDF…</div>
 		<div v-else-if="missing" class="rounded-lg border border-dashed border-default p-4 text-sm text-body-subtle">

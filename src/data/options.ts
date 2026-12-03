@@ -90,8 +90,70 @@ export const DEFAULT_FONT: string = FONTS[0].id
 
 export const FONT_IDS: string[] = FONTS.map((font) => font.id)
 
-/** Resolve a font id to its CSS font-family stack (falling back to the default). */
-export function fontStack(fontId: string): string {
+/** Profile/letter font values for user-typed families carry this prefix. */
+export const CUSTOM_FONT_PREFIX = 'custom:'
+
+const GENERIC_FAMILY = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z0-9-]+)$/i
+
+/**
+ * Normalize a user-typed CSS font-family list: strip anything that could break
+ * out of the declaration, collapse whitespace, quote multi-word families, and
+ * cap the length. Returns '' when nothing usable remains.
+ */
+export function sanitizeFontFamily(input: string): string {
+	const cleaned = input
+		.replace(/[\u0000-\u001f;{}<>@\\]/g, ' ')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.slice(0, 160)
+	if (!cleaned) return ''
+	return cleaned
+		.split(',')
+		.map((part) => {
+			const family = part.trim()
+			if (!family) return ''
+			if (/^(['"]).*\1$/.test(family) || GENERIC_FAMILY.test(family)) return family
+			return /\s/.test(family) ? `"${family.replace(/"/g, '')}"` : family
+		})
+		.filter(Boolean)
+		.join(', ')
+}
+
+/** A stored font value is either a preset id or `custom:<family list>`. */
+export function isCustomFont(value: string | null | undefined): value is `custom:${string}` {
+	return typeof value === 'string' && value.startsWith(CUSTOM_FONT_PREFIX)
+}
+
+/** The raw family list behind a custom font value ('' for presets/null). */
+export function customFontFamily(value: string | null | undefined): string {
+	return isCustomFont(value) ? value.slice(CUSTOM_FONT_PREFIX.length) : ''
+}
+
+/** Normalize a persisted font value, accepting presets and custom families. */
+export function normalizeFont(value: unknown): string | null {
+	if (typeof value !== 'string') return null
+	if (value.startsWith(CUSTOM_FONT_PREFIX)) {
+		const family = sanitizeFontFamily(value.slice(CUSTOM_FONT_PREFIX.length))
+		return family ? `${CUSTOM_FONT_PREFIX}${family}` : null
+	}
+	return FONT_IDS.includes(value) ? value : null
+}
+
+/** Human label for the toolbar summary and the custom-selected state. */
+export function fontLabel(value: string | null | undefined): string {
+	if (isCustomFont(value)) {
+		const first = customFontFamily(value).split(',')[0]?.trim() ?? ''
+		return first.replace(/^['"]|['"]$/g, '') || 'Custom'
+	}
+	return (FONTS.find((font) => font.id === value) ?? FONTS[0]).name
+}
+
+/** Resolve a preset id or custom family list to a CSS font-family stack. */
+export function fontStack(fontId: string | null | undefined): string {
+	if (isCustomFont(fontId)) {
+		const family = sanitizeFontFamily(customFontFamily(fontId))
+		return family ? `${family}, sans-serif` : FONTS[0].family
+	}
 	return (FONTS.find((font) => font.id === fontId) ?? FONTS[0]).family
 }
 

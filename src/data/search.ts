@@ -12,6 +12,10 @@ export interface FieldHit {
 	key: string
 	label: string
 	segments: ExcerptSegment[]
+	/** Plain excerpt text, for NHighlight. */
+	text: string
+	/** Literal hit strings, for NHighlight patterns. */
+	patterns: string[]
 	matchCount: number
 	truncatedBefore: boolean
 	truncatedAfter: boolean
@@ -24,6 +28,10 @@ export interface MetaField {
 	value: string
 	/** Full-value highlight segments when matched, else null (shown plain). */
 	segments: ExcerptSegment[] | null
+	/** Plain value text, for NHighlight. */
+	text: string
+	/** Literal hit strings, for NHighlight patterns (empty when unmatched). */
+	patterns: string[]
 	matchCount: number
 }
 
@@ -128,6 +136,14 @@ function toSegments(text: string, ranges: OrigRange[], start: number, end: numbe
 	return segments.filter((s) => s.text.length > 0)
 }
 
+/** NHighlight consumes one plain string plus the literal hit strings. */
+function highlightParts(segments: ExcerptSegment[]): { text: string; patterns: string[] } {
+	return {
+		text: segments.map((s) => s.text).join(''),
+		patterns: [...new Set(segments.filter((s) => s.hit && s.text).map((s) => s.text))],
+	}
+}
+
 /** Build one excerpt (context around the first hit) for a matching field value. */
 export function excerptFor(text: string, normQuery: string): FieldHit | null {
 	const ranges = findRanges(text, normQuery)
@@ -139,10 +155,12 @@ export function excerptFor(text: string, normQuery: string): FieldHit | null {
 		if (start + EXCERPT_WINDOW > text.length) start = Math.max(0, text.length - EXCERPT_WINDOW)
 		end = Math.min(text.length, start + EXCERPT_WINDOW)
 	}
+	const segments = toSegments(text, ranges, start, end)
 	return {
 		key: '',
 		label: '',
-		segments: toSegments(text, ranges, start, end),
+		segments,
+		...highlightParts(segments),
 		matchCount: ranges.length,
 		truncatedBefore: start > 0,
 		truncatedAfter: end < text.length,
@@ -163,15 +181,25 @@ export function searchDocuments(docs: SearchDocument[], query: string): SearchHi
 			const ranges = findRanges(field.value, nq)
 			if (ranges.length) {
 				total += ranges.length
+				const segments = toSegments(field.value, ranges, 0, field.value.length)
 				meta.push({
 					key: field.key,
 					label: field.label,
 					value: field.value,
-					segments: toSegments(field.value, ranges, 0, field.value.length),
+					segments,
+					...highlightParts(segments),
 					matchCount: ranges.length,
 				})
 			} else {
-				meta.push({ key: field.key, label: field.label, value: field.value, segments: null, matchCount: 0 })
+				meta.push({
+					key: field.key,
+					label: field.label,
+					value: field.value,
+					segments: null,
+					text: field.value,
+					patterns: [],
+					matchCount: 0,
+				})
 			}
 		}
 		for (const field of doc.fields) {

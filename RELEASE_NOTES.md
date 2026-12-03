@@ -38,14 +38,15 @@ A fixes-only follow-up to v0.2.1: pi-ai calls that failed in dev or against open
 
 ### Downloads
 
-| Platform | File |
-| --- | --- |
+| Platform              | File                          |
+| --------------------- | ----------------------------- |
 | macOS (Apple Silicon) | Resume Tailor-0.2.2-arm64.dmg |
-| Windows | Resume Tailor Setup 0.2.2.exe |
-| Linux | Resume Tailor-0.2.2.AppImage |
+| Windows               | Resume Tailor Setup 0.2.2.exe |
+| Linux                 | Resume Tailor-0.2.2.AppImage  |
 
 > [!important]
 > Same as v0.2.1 — **please read before applying anywhere**
+>
 > - Fair use / honest by design still applies — everything you export must be true and interview-defensible.
 > - GenAI policy — check university/employer rules first; verify every Mira suggestion.
 > - Notebook is private by design — stored locally (IndexedDB / SQLite), never included in resume/letter PDFs.
@@ -86,7 +87,7 @@ A small, sharp follow-up to v0.2.0: pick your page size, ship PDFs with real doc
 - **New tools —** `add_experience_item` and `add_project_item`. After you confirm the true facts, Mira can create one new experience or project entry (allowed on Master; saved to the shared Master and shown on the active job). She still refuses to invent anything.
 - **See hidden items —** `read_resume` accepts `includeHidden:true` to reveal Master items hidden on the current job (useful for suggesting a strategic unhide).
 - **Full manuals —** manual reads are no longer truncated; Mira gets the whole body.
-- **A better notebook habit —** the system prompt now tells Mira to check notes *before* asking you to repeat yourself, to save reusable facts immediately, and to patch notes instead of duplicating them.
+- **A better notebook habit —** the system prompt now tells Mira to check notes _before_ asking you to repeat yourself, to save reusable facts immediately, and to patch notes instead of duplicating them.
 - **Apply to master —** a new action on a job override pushes the tailored wording back into the shared Master and drops the now-redundant override.
 
 #### Model picker
@@ -104,14 +105,15 @@ A small, sharp follow-up to v0.2.0: pick your page size, ship PDFs with real doc
 
 ### Downloads
 
-| Platform | File |
-| --- | --- |
+| Platform              | File                          |
+| --------------------- | ----------------------------- |
 | macOS (Apple Silicon) | Resume Tailor-0.2.1-arm64.dmg |
-| Windows | Resume Tailor Setup 0.2.1.exe |
-| Linux | Resume Tailor-0.2.1.AppImage |
+| Windows               | Resume Tailor Setup 0.2.1.exe |
+| Linux                 | Resume Tailor-0.2.1.AppImage  |
 
 > [!important]
 > Same as v0.2.0 — **please read before applying anywhere**
+>
 > - Fair use / honest by design still applies — everything you export must be true and interview-defensible.
 > - GenAI policy — check university/employer rules first; verify every Mira suggestion.
 > - Notebook is private by design — stored locally (IndexedDB / SQLite), never included in resume/letter PDFs.
@@ -169,14 +171,15 @@ A focused follow-up to v0.1.0: a dense 1-page template, a more flexible workspac
 
 ### Downloads
 
-| Platform | File |
-| --- | --- |
+| Platform              | File                          |
+| --------------------- | ----------------------------- |
 | macOS (Apple Silicon) | Resume Tailor-0.2.0-arm64.dmg |
-| Windows | Resume Tailor Setup 0.2.0.exe |
-| Linux | Resume Tailor-0.2.0.AppImage |
+| Windows               | Resume Tailor Setup 0.2.0.exe |
+| Linux                 | Resume Tailor-0.2.0.AppImage  |
 
 > [!important]
 > Same as v0.1.0 — **please read before applying anywhere**
+>
 > - Fair use / honest by design still applies — everything you export must be true and interview-defensible.
 > - GenAI policy — check university/employer rules first; verify every Mira suggestion.
 > - Notebook is private by design — stored locally (IndexedDB / SQLite), never included in resume/letter PDFs.
@@ -194,6 +197,7 @@ A focused follow-up to v0.1.0: a dense 1-page template, a more flexible workspac
 ### What's inside
 
 #### Core
+
 - Master resume + one profile per job: each job keeps its own visible items and order, per-item overrides, title, summary, and visual style
 - Live A4 preview with 3 templates (Modern, Classic, Minimal), 1/2-column layout, per-job style, sections panel with custom sections (Certifications, Languages, …)
 - Structured cover letters with independent styling, live preview, and separate PDF export
@@ -210,14 +214,16 @@ A focused follow-up to v0.1.0: a dense 1-page template, a more flexible workspac
 **Private by design** — workspace auto-saves locally (IndexedDB / SQLite), import/export for moving between machines, light/dark workspace.
 
 ### Downloads
-| Platform | File |
-| --- | --- | 
+
+| Platform              | File                          |
+| --------------------- | ----------------------------- |
 | macOS (Apple Silicon) | Resume Tailor-0.1.0-arm64.dmg |
-| Windows | Resume Tailor Setup 0.1.0.exe |
-| Linux | Resume Tailor-0.1.0.AppImage |
+| Windows               | Resume Tailor Setup 0.1.0.exe |
+| Linux                 | Resume Tailor-0.1.0.AppImage  |
 
 > [!important]
 > **Please read before applying anywhere**
+>
 > - Fair use: everything you export must be true and interview-defensible. The app shows the full terms on first launch.
 > - GenAI policy: check your university/employer rules first — if AI use is banned, don't use Mira. Where allowed, verify every suggestion; models hallucinate, and you own every line.
 > - Sample data: the built-in Bob Smith workspace is placeholder content — replace it with your history.

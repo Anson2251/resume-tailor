@@ -1,0 +1,102 @@
+import type { GlobalThemeOverrides } from 'naive-ui'
+
+/**
+ * Chrome theme for Naive UI. This is the single source for app-shell colors,
+ * type, and control metrics; the resume/letter review surface keeps its own
+ * print-exact CSS and is intentionally not routed through here.
+ */
+const FONT_FAMILY =
+	"'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif"
+
+const common = {
+	fontFamily: FONT_FAMILY,
+	fontSize: '13px',
+	fontSizeSmall: '12px',
+	fontSizeMedium: '13px',
+	fontSizeLarge: '14px',
+	fontSizeHuge: '16px',
+	borderRadius: '8px',
+	borderRadiusSmall: '6px',
+	heightSmall: '28px',
+	heightMedium: '34px',
+	heightLarge: '40px',
+	lineHeight: '1.45',
+}
+
+export const lightThemeOverrides: GlobalThemeOverrides = {
+	common: {
+		...common,
+		primaryColor: '#1d4ed8',
+		primaryColorHover: '#1e40af',
+		primaryColorPressed: '#1e3a8a',
+		primaryColorSuppl: '#1d4ed8',
+		infoColor: '#1d4ed8',
+		successColor: '#047857',
+		warningColor: '#b45309',
+		errorColor: '#be123c',
+		bodyColor: '#f9fafb',
+		cardColor: '#ffffff',
+		modalColor: '#ffffff',
+		popoverColor: '#ffffff',
+		tableColor: '#ffffff',
+		inputColor: '#ffffff',
+		actionColor: '#f3f4f6',
+		tagColor: '#f3f4f6',
+		textColorBase: '#111827',
+		textColor1: '#111827',
+		textColor2: '#374151',
+		textColor3: '#6b7280',
+		textColorDisabled: '#9ca3af',
+		placeholderColor: '#9ca3af',
+		placeholderColorDisabled: '#d1d5db',
+		iconColor: '#6b7280',
+		iconColorHover: '#374151',
+		iconColorPressed: '#111827',
+		iconColorDisabled: '#d1d5db',
+		borderColor: '#e5e7eb',
+		dividerColor: '#e5e7eb',
+		hoverColor: 'rgba(17, 24, 39, 0.04)',
+		pressedColor: 'rgba(17, 24, 39, 0.08)',
+		boxShadow1: '0 1px 2px rgba(0, 0, 0, 0.06)',
+		boxShadow2: '0 8px 24px rgba(15, 23, 42, 0.12)',
+	},
+}
+
+export const darkThemeOverrides: GlobalThemeOverrides = {
+	common: {
+		...common,
+		primaryColor: '#3b82f6',
+		primaryColorHover: '#60a5fa',
+		primaryColorPressed: '#2563eb',
+		primaryColorSuppl: '#3b82f6',
+		infoColor: '#3b82f6',
+		successColor: '#34d399',
+		warningColor: '#fbbf24',
+		errorColor: '#fb7185',
+		bodyColor: '#030712',
+		cardColor: '#111827',
+		modalColor: '#111827',
+		popoverColor: '#111827',
+		tableColor: '#111827',
+		inputColor: '#1f2937',
+		actionColor: '#1f2937',
+		tagColor: '#1f2937',
+		textColorBase: '#f9fafb',
+		textColor1: '#f9fafb',
+		textColor2: '#e5e7eb',
+		textColor3: '#9ca3af',
+		textColorDisabled: '#6b7280',
+		placeholderColor: '#6b7280',
+		placeholderColorDisabled: '#4b5563',
+		iconColor: '#9ca3af',
+		iconColorHover: '#e5e7eb',
+		iconColorPressed: '#f9fafb',
+		iconColorDisabled: '#4b5563',
+		borderColor: '#1f2937',
+		dividerColor: '#1f2937',
+		hoverColor: 'rgba(255, 255, 255, 0.06)',
+		pressedColor: 'rgba(255, 255, 255, 0.1)',
+		boxShadow1: '0 1px 2px rgba(0, 0, 0, 0.4)',
+		boxShadow2: '0 8px 24px rgba(0, 0, 0, 0.5)',
+	},
+}

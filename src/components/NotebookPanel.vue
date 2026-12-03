@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { FwbButton, FwbInput, FwbTextarea } from 'flowbite-vue'
+import { NButton, NInput } from 'naive-ui'
 import type { MasterResume, MemoryNote } from '../data/types'
 
 const master = defineModel<MasterResume>({ required: true })
@@ -106,7 +106,7 @@ function dateOf(ts: number): string {
 				<h2 class="text-sm font-semibold text-heading">Notebook</h2>
 				<p class="text-xs text-body-subtle">Private notes for Mira — background, why, learnings. Never exported.</p>
 			</div>
-			<FwbButton size="sm" @click="createNote">New note</FwbButton>
+			<NButton size="small" type="primary" @click="createNote">New note</NButton>
 		</div>
 		<div
 			v-if="!notes.length"
@@ -139,14 +139,15 @@ function dateOf(ts: number): string {
 				</li>
 			</ul>
 			<div v-if="selected" class="flex min-h-0 flex-col gap-2">
-				<FwbInput
-					v-model="draftTitle"
+				<NInput
+					v-model:value="draftTitle"
 					placeholder="Note title (e.g. Why I built X)"
-					maxlength="120"
+					:maxlength="120"
 					@change="saveDraft"
 				/>
-				<FwbTextarea
-					v-model="draftBody"
+				<NInput
+					v-model:value="draftBody"
+					type="textarea"
 					placeholder="Background, motivation, what you learnt… markdown welcome"
 					:rows="14"
 					@change="saveDraft"
@@ -156,7 +157,7 @@ function dateOf(ts: number): string {
 					<p class="text-[11px] text-body-subtle">
 						Autosaves on edit. Mira reads titles automatically, bodies on demand.
 					</p>
-					<FwbButton size="xs" color="red" outline @click="removeNote(selected.id)">Delete</FwbButton>
+					<NButton size="tiny" type="error" tertiary @click="removeNote(selected.id)">Delete</NButton>
 				</div>
 			</div>
 			<div v-else class="self-start rounded-lg bg-neutral-tertiary p-3 text-sm text-body-subtle">

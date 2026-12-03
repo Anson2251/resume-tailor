@@ -1,4 +1,4 @@
-import { ACCENTS, FONT_IDS, TEMPLATES, normalizeDensity, normalizePaperSize } from './options'
+import { ACCENTS, TEMPLATES, normalizeDensity, normalizeFont, normalizePaperSize } from './options'
 import { blankLetter, defaultCredentialLine, normalizeLetter } from './letter'
 import {
 	blankConversation,
@@ -93,7 +93,7 @@ export function blankProfile(name: string, master: MasterResume, opts: BlankProf
 		columns: columns === 2 ? 2 : 1,
 		density: normalizeDensity(density),
 		// null means "use the template's font".
-		font: typeof font === 'string' && FONT_IDS.includes(font) ? font : null,
+		font: normalizeFont(font),
 		paperSize: normalizePaperSize(paperSize),
 		title,
 		summary,
@@ -303,7 +303,7 @@ function normalizeProfile(master: MasterResume, profile: any, index: number): Pr
 		accent: typeof profile?.accent === 'string' && profile.accent ? profile.accent : ACCENTS[0],
 		columns: profile?.columns === 2 ? 2 : 1,
 		density: normalizeDensity(profile?.density),
-		font: typeof profile?.font === 'string' && FONT_IDS.includes(profile.font) ? profile.font : null,
+		font: normalizeFont(profile?.font),
 		paperSize: normalizePaperSize(profile?.paperSize),
 		title: typeof profile?.title === 'string' ? profile.title : '',
 		summary: typeof profile?.summary === 'string' ? profile.summary : '',
@@ -409,7 +409,7 @@ function toJob(profile: Profile, raw: any): Job {
 				? raw.letterTemplate
 				: profile.template,
 		letterAccent: typeof raw?.letterAccent === 'string' && raw.letterAccent ? raw.letterAccent : profile.accent,
-		letterFont: typeof raw?.letterFont === 'string' && FONT_IDS.includes(raw.letterFont) ? raw.letterFont : null,
+		letterFont: normalizeFont(raw?.letterFont),
 		letterDensity: normalizeDensity(raw?.letterDensity ?? profile.density),
 		letterPaperSize: normalizePaperSize(raw?.letterPaperSize ?? profile.paperSize),
 		jdSource:

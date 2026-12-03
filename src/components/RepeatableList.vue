@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Icon } from '@vicons/utils'
-import { FwbButton, FwbToggle } from 'flowbite-vue'
+import { NButton, NSwitch } from 'naive-ui'
 import {
 	Add16Regular,
 	ArrowDown16Regular,
@@ -222,11 +222,12 @@ function onDragEnd(): void {
 						</div>
 
 						<div class="flex shrink-0 items-center gap-1">
-							<FwbToggle
-								:model-value="row.visible"
+							<NSwitch
+								:value="row.visible"
+								size="small"
 								:aria-label="row.visible ? 'Hide on this profile' : 'Show on this profile'"
 								:title="row.visible ? 'Hide on this profile' : 'Show on this profile'"
-								@update:model-value="(v) => toggle(row.item.id, v as boolean)"
+								@update:value="(v) => toggle(row.item.id, v)"
 							/>
 							<button
 								class="inline-flex h-7 w-7 items-center justify-center rounded-md text-body-subtle transition hover:bg-neutral-tertiary hover:text-heading disabled:opacity-30 disabled:hover:bg-transparent"
@@ -279,8 +280,11 @@ function onDragEnd(): void {
 			</article>
 		</div>
 
-		<FwbButton color="alternative" class="mt-4 w-full border-dashed" @click="emit('add')">
-			<Icon size="16"><Add16Regular /></Icon> {{ addLabel }}
-		</FwbButton>
+		<NButton block secondary dashed class="mt-4" @click="emit('add')">
+			<template #icon>
+				<Icon size="16"><Add16Regular /></Icon>
+			</template>
+			{{ addLabel }}
+		</NButton>
 	</section>
 </template>

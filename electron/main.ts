@@ -131,6 +131,14 @@ function isSafeExternalUrl(value: unknown): value is string {
 	}
 }
 
+function isSameOrigin(a: string, b: string): boolean {
+	try {
+		return new URL(a).origin === new URL(b).origin
+	} catch {
+		return false
+	}
+}
+
 function registerExternalLinks(): void {
 	ipcMain.handle('resume-tailor:open-external', (_event, url: unknown) => {
 		if (!isSafeExternalUrl(url)) return false
@@ -263,6 +271,15 @@ function createMainWindow(): void {
 	mainWindow.webContents.setWindowOpenHandler(({ url }) => {
 		if (isSafeExternalUrl(url)) void shell.openExternal(url)
 		return { action: 'deny' }
+	})
+	// Plain anchors without target="_blank" (markdown in the resume/letter
+	// preview) trigger a same-window navigation instead of window.open, so
+	// they bypass the handler above. Keep the app on its own origin and send
+	// everything else to the system browser.
+	mainWindow.webContents.on('will-navigate', (event, url) => {
+		if (isSameOrigin(url, mainWindow?.webContents.getURL() ?? '')) return
+		event.preventDefault()
+		if (isSafeExternalUrl(url)) void shell.openExternal(url)
 	})
 	// Fullscreen hides the OS controls, so tell the renderer to collapse the
 	// header's top strip (it would otherwise sit there as dead space).

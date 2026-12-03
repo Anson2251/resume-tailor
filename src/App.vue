@@ -17,14 +17,14 @@ import {
 import ResumeForm from './components/ResumeForm.vue'
 import CoverLetterForm from './components/CoverLetterForm.vue'
 import LetterPreview from './components/LetterPreview.vue'
-import FormNav from './components/FormNav.vue'
 import ResumePreview from './components/ResumePreview.vue'
 import JobList from './components/JobList.vue'
 import AgentPanel from './components/AgentPanel.vue'
 import JDViewer from './components/JDViewer.vue'
 import NotebookPanel from './components/NotebookPanel.vue'
 import SearchPanel from './components/SearchPanel.vue'
-import { FwbButton, FwbButtonGroup, FwbDropdown, FwbModal } from 'flowbite-vue'
+import { NButton, NButtonGroup, NDropdown, NModal } from 'naive-ui'
+import type { DropdownOption } from 'naive-ui'
 import AppSplash from './components/AppSplash.vue'
 import DialogHost from './components/DialogHost.vue'
 import ResumeStackIconSmall from './components/icons/ResumeStackIconSmall.vue'
@@ -35,7 +35,7 @@ import { hydrateProviderSettings, loadProviderSettings } from './agent/providerS
 import { ACCENTS, normalizePaperSize, templateFont } from './data/options'
 import { SECTION_FACTORY, appendMasterItem, blankCustomItem, isSectionKey, uid } from './data/resume'
 import { blankJob, blankWorkspace, buildPreview, cloneJob, migrate, sampleWorkspace } from './data/workspace'
-import { resolvePaneViews, syncPreviewTabs, type PaneView, type PreviewTab } from './agent/panes'
+import { resolvePaneViews, selectPaneView, syncPreviewTabs, type PaneView, type PreviewTab } from './agent/panes'
 import { attachJdPdf, copyJdPdf, loadJdPdf, pruneJdPdfs, referencedJdPdfs } from './agent/jd'
 import { isElectron, exportPdfFile, notifyRendererReady, openExternalUrl, revealInFolder } from './data/persistence'
 import { getStore } from './data/store'
@@ -45,13 +45,13 @@ import {
 	normalizeSettingsDoc,
 	persistSettingsNow,
 	scheduleSettingsPersist,
-	setCurrentTheme,
 	setFairUseAcknowledged,
 } from './data/store/settings'
+import { useTheme } from './theme/useTheme'
 import { FAIR_USE_BODY, FAIR_USE_TITLE } from './data/fairUse'
 import { migrateWebLegacy } from './data/store/migrate'
 import { buildExportZip, parseImportBytes } from './data/transfer'
-import type { ContentItem, Job, Profile, ThemeName } from './data/types'
+import type { ContentItem, Job, Profile } from './data/types'
 
 const workspace = reactive(blankWorkspace())
 const loaded = ref(false)
@@ -90,35 +90,11 @@ const { settings: agentSettings } = useAgentSettings()
 const agentKey = computed(() => [agentSettings.provider, agentSettings.modelId, agentSettings.systemPrompt].join('|'))
 
 // --- Theme (light/dark): app chrome only, the resume page stays light ---
-// Persisted inside the merged settings doc (see `data/store/settings.ts`).
-const theme = ref<ThemeName>('light')
-const isDark = computed(() => theme.value === 'dark')
-
-function applyTheme(value: ThemeName, persist = true): void {
-	theme.value = value
-	document.documentElement.classList.toggle('dark', value === 'dark')
-	document.documentElement.style.colorScheme = value
-	setCurrentTheme(value)
-	if (persist) scheduleSettingsPersist()
-}
-
-function toggleTheme(): void {
-	applyTheme(isDark.value ? 'light' : 'dark')
-}
+// Shared with AppThemeProvider, which feeds NConfigProvider. Persistence stays
+// inside the merged settings doc (see `data/store/settings.ts`).
+const { theme, isDark, toggleTheme, initTheme } = useTheme()
 
 const GITHUB_URL = 'https://github.com/Anson2251/resume-tailor'
-
-function initTheme(stored: unknown): void {
-	// index.html already applied the prefers-color-scheme fallback before
-	// first paint; mirror whatever it chose instead of flashing.
-	const next: ThemeName =
-		stored === 'light' || stored === 'dark'
-			? stored
-			: document.documentElement.classList.contains('dark')
-				? 'dark'
-				: 'light'
-	applyTheme(next, false)
-}
 
 const activeJob = computed(() => workspace.jobs.find((j) => j.id === workspace.activeJobId) || workspace.jobs[0])
 
@@ -250,14 +226,36 @@ const PANE_LABELS: Record<PaneView, string> = {
 	notes: 'Notebook',
 }
 
-function setPane(which: 'a' | 'b', view: PaneView): void {
-	const [a, b] = resolvePaneViews(which === 'a' ? view : paneA.value, which === 'b' ? view : paneB.value)
+function setPane(which: 'a' | 'b', view: PaneView, swap = false): void {
+	const [a, b] = swap
+		? selectPaneView([paneA.value, paneB.value], which, view)
+		: resolvePaneViews(which === 'a' ? view : paneA.value, which === 'b' ? view : paneB.value)
 	paneA.value = a
 	paneB.value = b
 	// Keep the untouched pane's tab so the existing preview doesn't jump.
 	const [tabA, tabB] = syncPreviewTabs(a, b, previewTabA.value, previewTabB.value, which === 'a' ? 'b' : 'a')
 	previewTabA.value = tabA
 	previewTabB.value = tabB
+}
+
+// Pane view switchers: each pane dropdown lists the same views in a stable
+// order. NDropdown owns closing on select, keyboard navigation and viewport
+// placement, so the old manual close/placement props are gone.
+const PANE_VIEWS: PaneView[] = ['form', 'preview', 'letter', 'agent', 'jdpdf', 'notes']
+
+const paneMenuOptions: DropdownOption[] = PANE_VIEWS.map((view) => ({
+	key: view,
+	label: PANE_LABELS[view],
+}))
+
+function isPaneView(value: string | number): value is PaneView {
+	return typeof value === 'string' && (PANE_VIEWS as string[]).includes(value)
+}
+
+function selectPane(which: 'a' | 'b', key: string | number): void {
+	// Header selection swaps when the view already lives on the other side;
+	// programmatic setPane() calls keep their old move/duplicate behavior.
+	if (isPaneView(key)) setPane(which, key, true)
 }
 
 // The preview is derived: master content sliced and ordered by the active profile.
@@ -945,68 +943,72 @@ onMounted(async () => {
 				</div>
 
 				<div class="flex items-center gap-2">
-					<FwbButtonGroup>
-						<FwbButton size="sm" outline @click="loadSample">
-							<template #prefix
-								><Icon size="16"><DocumentAdd16Regular /></Icon
-							></template>
+					<NButtonGroup>
+						<NButton size="small" secondary @click="loadSample">
+							<template #icon>
+								<Icon size="16"><DocumentAdd16Regular /></Icon>
+							</template>
 							Load sample
-						</FwbButton>
-						<FwbButton size="sm" outline @click="clearAll">
-							<template #prefix
-								><Icon size="16"><Broom16Regular /></Icon
-							></template>
+						</NButton>
+						<NButton size="small" secondary @click="clearAll">
+							<template #icon>
+								<Icon size="16"><Broom16Regular /></Icon>
+							</template>
 							Clear
-						</FwbButton>
-						<FwbButton size="sm" outline @click="triggerImport">
-							<template #prefix
-								><Icon size="16"><ArrowUpload16Regular /></Icon
-							></template>
+						</NButton>
+						<NButton size="small" secondary @click="triggerImport">
+							<template #icon>
+								<Icon size="16"><ArrowUpload16Regular /></Icon>
+							</template>
 							Import
-						</FwbButton>
-						<FwbButton size="sm" outline :disabled="exportingZip" @click="exportZip">
-							<template #prefix
-								><Icon size="16"><DocumentArrowDown16Regular /></Icon> </template
-							>{{ exportingZip ? 'Exporting…' : 'Export' }}
-						</FwbButton>
-					</FwbButtonGroup>
-					<FwbButton size="sm" :disabled="exportingPdf" @click="exportPdf">
-						<template #prefix
-							><Icon size="16"><ArrowDownload16Regular /></Icon
-						></template>
+						</NButton>
+						<NButton size="small" secondary :disabled="exportingZip" @click="exportZip">
+							<template #icon>
+								<Icon size="16"><DocumentArrowDown16Regular /></Icon>
+							</template>
+							{{ exportingZip ? 'Exporting…' : 'Export' }}
+						</NButton>
+					</NButtonGroup>
+					<NButton size="small" type="primary" :disabled="exportingPdf" @click="exportPdf">
+						<template #icon>
+							<Icon size="16"><ArrowDownload16Regular /></Icon>
+						</template>
 						{{ exportingPdf ? 'Exporting…' : 'Export PDF' }}
-					</FwbButton>
+					</NButton>
 					<span class="mx-1 h-5 w-px bg-neutral-quaternary" aria-hidden="true" />
-					<FwbButton
-						size="sm"
-						square
-						color="alternative"
+					<NButton
+						size="small"
+						secondary
 						title="Search notes and profiles (Ctrl+K / ⌘K)"
 						aria-label="Search notes and profiles"
 						@click="searchOpen = true"
 					>
-						<Icon size="16"><Search16Regular /></Icon>
-					</FwbButton>
-					<FwbButton
-						size="sm"
-						square
-						color="alternative"
+						<template #icon>
+							<Icon size="16"><Search16Regular /></Icon>
+						</template>
+					</NButton>
+					<NButton
+						size="small"
+						secondary
 						title="Agent settings"
 						aria-label="Agent settings"
 						@click="settingsOpen = true"
 					>
-						<Icon size="16"><Settings16Regular /></Icon>
-					</FwbButton>
-					<FwbButton
-						size="sm"
-						square
-						color="alternative"
+						<template #icon>
+							<Icon size="16"><Settings16Regular /></Icon>
+						</template>
+					</NButton>
+					<NButton
+						size="small"
+						secondary
 						:title="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
 						:aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
 						@click="toggleTheme"
 					>
-						<Icon size="16"><component :is="isDark ? WeatherSunny16Regular : WeatherMoon16Regular" /></Icon>
-					</FwbButton>
+						<template #icon>
+							<Icon size="16"><component :is="isDark ? WeatherSunny16Regular : WeatherMoon16Regular" /></Icon>
+						</template>
+					</NButton>
 					<button
 						v-if="isElectron()"
 						type="button"
@@ -1060,25 +1062,28 @@ onMounted(async () => {
 
 		<DialogHost />
 
-		<FwbModal v-if="exportChoiceOpen" size="md" @close="exportChoiceOpen = false">
-			<template #header>
-				<h3 class="text-base font-semibold">Export which document?</h3>
-			</template>
-			<template #body>
-				<p class="text-sm text-body-subtle">
-					Both the resume and the cover letter are on screen. Pick the one to export as PDF.
-				</p>
-			</template>
+		<!-- Naive teleports overlays to <body> by default, which sits outside the
+		     app's print layer. Park them in a `no-print` target so the export
+		     chooser can never land on the printed/exported sheet. -->
+		<div id="print-safe-overlays" class="no-print" />
+
+		<NModal
+			v-model:show="exportChoiceOpen"
+			preset="card"
+			to="#print-safe-overlays"
+			:style="{ width: 'min(448px, calc(100vw - 32px))' }"
+		>
+			<template #header>Export which document?</template>
+			<p class="text-sm text-body-subtle">
+				Both the resume and the cover letter are on screen. Pick the one to export as PDF.
+			</p>
 			<template #footer>
 				<div class="flex justify-end gap-2">
-					<FwbButton color="alternative" @click="doExport('resume')">Resume</FwbButton>
-					<FwbButton @click="doExport('letter')">Cover letter</FwbButton>
+					<NButton secondary @click="doExport('resume')">Resume</NButton>
+					<NButton type="primary" @click="doExport('letter')">Cover letter</NButton>
 				</div>
 			</template>
-		</FwbModal>
-
-		<!-- Anchor rail for the form (fixed to the window) -->
-		<FormNav :profile="activeProfile" :master="workspace.master" :accent="accent" />
+		</NModal>
 
 		<!-- Main: job rail + two panes (Form / Preview / Agent / JD PDF) -->
 		<main
@@ -1148,29 +1153,21 @@ onMounted(async () => {
 					class="pane-col min-w-0 lg:flex lg:min-h-0 lg:w-[var(--split,50%)] lg:shrink-0 lg:grow-0 lg:flex-col lg:overflow-hidden lg:pr-2"
 				>
 					<div class="no-print mb-2 flex items-center gap-2">
-						<FwbDropdown close-inside>
-							<template #trigger>
-								<button
-									type="button"
-									class="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-medium text-body-subtle transition select-none hover:bg-neutral-tertiary hover:text-heading"
-									title="Switch left pane view"
-								>
-									{{ PANE_LABELS[paneA] }} ▾
-								</button>
-							</template>
-							<div class="flex min-w-32 flex-col gap-1 p-1">
-								<button
-									v-for="view in ['form', 'preview', 'letter', 'agent', 'jdpdf', 'notes'] as PaneView[]"
-									:key="view"
-									type="button"
-									class="inline-flex w-full items-center justify-start gap-1.5 rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-body transition hover:bg-neutral-tertiary"
-									:class="{ 'bg-neutral-tertiary': paneA === view }"
-									@click="setPane('a', view)"
-								>
-									{{ PANE_LABELS[view] }}
-								</button>
-							</div>
-						</FwbDropdown>
+						<NDropdown
+							trigger="click"
+							placement="bottom-start"
+							:options="paneMenuOptions"
+							:value="paneA"
+							@select="(key) => selectPane('a', key)"
+						>
+							<button
+								type="button"
+								class="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-medium text-body-subtle transition select-none hover:bg-neutral-tertiary hover:text-heading"
+								title="Switch left pane view"
+							>
+								{{ PANE_LABELS[paneA] }} ▾
+							</button>
+						</NDropdown>
 					</div>
 					<div v-if="paneA === 'form'" class="no-print lg:min-h-0 lg:overflow-y-auto">
 						<ResumeForm
@@ -1268,29 +1265,21 @@ onMounted(async () => {
 
 				<div class="pane-col min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-hidden lg:pl-2">
 					<div class="no-print mb-2 flex items-center gap-2">
-						<FwbDropdown close-inside>
-							<template #trigger>
-								<button
-									type="button"
-									class="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-medium text-body-subtle transition select-none hover:bg-neutral-tertiary hover:text-heading"
-									title="Switch right pane view"
-								>
-									{{ PANE_LABELS[paneB] }} ▾
-								</button>
-							</template>
-							<div class="flex min-w-32 flex-col gap-1 p-1">
-								<button
-									v-for="view in ['form', 'preview', 'letter', 'agent', 'jdpdf', 'notes'] as PaneView[]"
-									:key="view"
-									type="button"
-									class="inline-flex w-full items-center justify-start gap-1.5 rounded-lg px-2 py-1.5 text-left text-[13px] font-medium text-body transition hover:bg-neutral-tertiary"
-									:class="{ 'bg-neutral-tertiary': paneB === view }"
-									@click="setPane('b', view)"
-								>
-									{{ PANE_LABELS[view] }}
-								</button>
-							</div>
-						</FwbDropdown>
+						<NDropdown
+							trigger="click"
+							placement="bottom-start"
+							:options="paneMenuOptions"
+							:value="paneB"
+							@select="(key) => selectPane('b', key)"
+						>
+							<button
+								type="button"
+								class="inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] font-medium text-body-subtle transition select-none hover:bg-neutral-tertiary hover:text-heading"
+								title="Switch right pane view"
+							>
+								{{ PANE_LABELS[paneB] }} ▾
+							</button>
+						</NDropdown>
 					</div>
 					<div v-if="paneB === 'form'" class="no-print lg:min-h-0 lg:overflow-y-auto">
 						<ResumeForm
@@ -1367,7 +1356,7 @@ onMounted(async () => {
 			class="no-print fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-default bg-neutral-primary-medium px-4 py-2 shadow-xl"
 		>
 			<span class="text-sm">Job deleted.</span>
-			<FwbButton size="sm" @click="undoRemove">Undo</FwbButton>
+			<NButton size="small" type="primary" @click="undoRemove">Undo</NButton>
 		</div>
 	</div>
 </template>

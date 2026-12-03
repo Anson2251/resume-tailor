@@ -1,11 +1,36 @@
 import { expect, it } from 'vitest'
-import { decisionsForLeaf, oppositePreviewTab, resolvePaneViews, selectSibling, syncPreviewTabs } from './panes'
+import {
+	decisionsForLeaf,
+	oppositePreviewTab,
+	resolvePaneViews,
+	selectPaneView,
+	selectSibling,
+	syncPreviewTabs,
+} from './panes'
 import { addMessage, blankThread, getDefaultLeaf } from './threads'
 
 it('keeps Form in one pane only', () => {
 	expect(resolvePaneViews('form', 'form')).toEqual(['form', 'preview'])
 	expect(resolvePaneViews('form', 'agent')).toEqual(['form', 'agent'])
 	expect(resolvePaneViews('agent', 'agent')).toEqual(['agent', 'agent'])
+})
+
+it('swaps a view that already occupies the other pane', () => {
+	expect(selectPaneView(['form', 'agent'], 'a', 'agent')).toEqual(['agent', 'form'])
+	expect(selectPaneView(['form', 'agent'], 'b', 'form')).toEqual(['agent', 'form'])
+	expect(selectPaneView(['agent', 'form'], 'a', 'form')).toEqual(['form', 'agent'])
+	expect(selectPaneView(['agent', 'form'], 'b', 'agent')).toEqual(['form', 'agent'])
+})
+
+it('leaves a no-op selection and an absent view alone', () => {
+	expect(selectPaneView(['form', 'agent'], 'a', 'form')).toEqual(['form', 'agent'])
+	expect(selectPaneView(['agent', 'notes'], 'a', 'letter')).toEqual(['letter', 'notes'])
+})
+
+it('never swaps the preview pane', () => {
+	expect(selectPaneView(['preview', 'agent'], 'a', 'preview')).toEqual(['preview', 'agent'])
+	expect(selectPaneView(['agent', 'preview'], 'b', 'preview')).toEqual(['agent', 'preview'])
+	expect(selectPaneView(['preview', 'preview'], 'a', 'preview')).toEqual(['preview', 'preview'])
 })
 
 it('keeps two preview panes on alternative views', () => {

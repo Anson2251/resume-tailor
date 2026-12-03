@@ -68,8 +68,6 @@
 		"electron": "^44.9.0",
 		"electron-builder": "^26.15.3",
 		"fflate": "^0.8.3",
-		"flowbite": "^4.0.2",
-		"flowbite-vue": "^0.4.0",
 		"json-tree-view-vue3": "^2.0.0",
 		"localforage": "^1.10.0",
 		"prettier": "^3.9.10",
@@ -87,6 +85,7 @@
 		"wait-on": "^9.5.1"
 	},
 	"dependencies": {
+		"naive-ui": "^2.45.3",
 		"pdf-lib": "^1.17.1"
 	}
 }
