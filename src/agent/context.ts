@@ -1,59 +1,25 @@
-import type { Job, MasterResume } from '../data/types'
+import type { Job, MasterResume, PreviewResume } from '../data/types'
+import { RESUME_FIELD_CHARS, serializeResumeSnapshot, truncate } from '../data/serialize'
 import { buildPreview } from '../data/workspace'
 import { jdSourceLabel } from './jd'
 
 export const JD_CONTEXT_CHARS = 6000
-export const RESUME_FIELD_CHARS = 1200
 export const COVER_LETTER_CONTEXT_CHARS = 2000
 export const NOTE_BODY_CHARS = 4000
 
-export function truncate(text: string, max: number): string {
-	if (!text) return ''
-	const clean = text.trim()
-	if (clean.length <= max) return clean
-	return `${clean.slice(0, max).trimEnd()}…`
-}
+// Serialization helpers live with the resume renderers (data layer) so both
+// renderings share them; re-exported here for existing callers.
+export { RESUME_FIELD_CHARS, truncate }
 
 /** Compact, bounded snapshot of the tailored resume for the system prompt. */
 export function resumeSnapshot(job: Job, master: MasterResume): string {
-	const lines: string[] = []
-	lines.push(`Target title: ${job.title || '(none)'}`)
-	if (job.company || job.jobTitleTarget) {
-		lines.push(`Target: ${[job.company, job.jobTitleTarget].filter(Boolean).join(' — ')}`)
-	}
-	lines.push(`Summary: ${truncate(job.summary || '(none)', 600)}`)
+	let preview: PreviewResume | null = null
 	try {
-		const preview = buildPreview(master, job)
-		const section = (name: string, items: { id: string; [k: string]: unknown }[], fields: string[]): void => {
-			lines.push(`${name} (${items.length} shown):`)
-			if (!items.length) {
-				lines.push('  (none shown)')
-				return
-			}
-			for (const item of items.slice(0, 12)) {
-				const parts = fields
-					.map((f) => {
-						const v = item[f]
-						if (v === undefined || v === null || v === '') return null
-						return `${f}=${truncate(String(v), RESUME_FIELD_CHARS)}`
-					})
-					.filter(Boolean)
-				lines.push(`  - id=${item.id} ${parts.join(' | ')}`)
-			}
-			if (items.length > 12) lines.push(`  … +${items.length - 12} more`)
-		}
-		section('Experience', preview.experience as never, ['role', 'company', 'startDate', 'endDate', 'bullets'])
-		section('Projects', preview.projects as never, ['name', 'tech', 'bullets'])
-		section('Education', preview.education as never, ['school', 'degree', 'field', 'details'])
-		section('Skills', preview.skills as never, ['category', 'items'])
-		for (const custom of preview.customSections || []) {
-			section(`Custom/${custom.title}`, custom.items as never, ['heading', 'sub', 'dates', 'body'])
-		}
+		preview = buildPreview(master, job)
 	} catch {
-		lines.push('(resume snapshot unavailable)')
+		preview = null
 	}
-	lines.push(`Overrides: ${Object.keys(job.overrides || {}).length} customized item(s)`)
-	return lines.join('\n')
+	return serializeResumeSnapshot(job, preview)
 }
 
 export function jdBlock(job: Job): string {
