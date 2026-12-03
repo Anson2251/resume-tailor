@@ -54,6 +54,7 @@ import {
 	useWorkspace,
 } from './data/useWorkspace'
 import { resolvePaneViews, selectPaneView, syncPreviewTabs, type PaneView, type PreviewTab } from './agent/panes'
+import { getScroll, setScroll } from './data/panelUi'
 import { attachJdPdf, copyJdPdf, loadJdPdf, pruneJdPdfs, referencedJdPdfs } from './agent/jd'
 import { isElectron, exportPdfFile, notifyRendererReady, openExternalUrl, revealInFolder } from './data/persistence'
 import { getStore } from './data/store'
@@ -516,6 +517,22 @@ function clearOverrides(): void {
 		if (!ok) return
 		resetOverrides()
 	})
+}
+
+/** Restore/save scroll for containers the pane owns (the forms live in App). */
+function bindPaneScroll(key: string, el: unknown): void {
+	const node = el instanceof HTMLElement ? el : null
+	if (!node) return
+	requestAnimationFrame(() => {
+		const saved = getScroll(key)
+		if (saved.top) node.scrollTop = saved.top
+		if (saved.left) node.scrollLeft = saved.left
+	})
+}
+
+function savePaneScroll(key: string, event: Event): void {
+	const node = event.currentTarget as HTMLElement | null
+	if (node) setScroll(key, { top: node.scrollTop, left: node.scrollLeft })
 }
 
 // --- Import / export (self-contained .zip: workspace + settings + JD PDFs) ---
@@ -1027,7 +1044,12 @@ onMounted(async () => {
 							</button>
 						</NDropdown>
 					</div>
-					<div v-if="paneA === 'form'" class="no-print lg:min-h-0 lg:overflow-y-auto">
+					<div
+						v-if="paneA === 'form'"
+						:ref="(el) => bindPaneScroll('form:a', el)"
+						class="no-print lg:min-h-0 lg:overflow-y-auto"
+						@scroll.passive="savePaneScroll('form:a', $event)"
+					>
 						<ResumeForm
 							v-model="workspace.master"
 							:profile="activeProfile"
@@ -1068,6 +1090,7 @@ onMounted(async () => {
 						</div>
 						<ResumePreview
 							v-if="previewTabA === 'resume'"
+							scroll-key="preview:a:resume"
 							:resume="previewResume"
 							v-model:template="template"
 							v-model:accent="accent"
@@ -1079,25 +1102,38 @@ onMounted(async () => {
 							@add-section="createSection"
 							@delete-section="removeSection"
 						/>
-						<LetterPreview v-else :job="activeJob" :contact="workspace.master.contact" />
+						<LetterPreview v-else scroll-key="preview:a:letter" :job="activeJob" :contact="workspace.master.contact" />
 					</div>
 					<AgentPanel
 						v-else-if="paneA === 'agent'"
 						class="no-print"
 						:key="`${activeJob.id}-${agentKey}`"
+						:pane="'a'"
 						:job="activeJob"
 						:master="workspace.master"
 						@open-settings="settingsOpen = true"
 						@open-jd="setPane('a', 'jdpdf')"
 						@open-letter="revealLetter('a')"
 					/>
-					<div v-else-if="paneA === 'letter'" class="no-print lg:min-h-0 lg:overflow-y-auto">
+					<div
+						v-else-if="paneA === 'letter'"
+						:ref="(el) => bindPaneScroll('letter:a', el)"
+						class="no-print lg:min-h-0 lg:overflow-y-auto"
+						@scroll.passive="savePaneScroll('letter:a', $event)"
+					>
 						<CoverLetterForm :job="activeJob" :master="workspace.master" />
 					</div>
 					<div v-else-if="paneA === 'notes'" class="no-print lg:min-h-0 lg:overflow-y-auto">
 						<NotebookPanel v-model="workspace.master" :active-note-id="selectedNoteId" />
 					</div>
-					<JDViewer v-else class="no-print" :key="activeJob.id" :job="activeJob" @attached="promptJobInfo" />
+					<JDViewer
+						v-else
+						class="no-print"
+						:key="activeJob.id"
+						:scroll-key="`jd:a:${activeJob.id}`"
+						:job="activeJob"
+						@attached="promptJobInfo"
+					/>
 				</div>
 
 				<!-- Draggable divider (desktop only; panes stack on mobile) -->
@@ -1139,7 +1175,12 @@ onMounted(async () => {
 							</button>
 						</NDropdown>
 					</div>
-					<div v-if="paneB === 'form'" class="no-print lg:min-h-0 lg:overflow-y-auto">
+					<div
+						v-if="paneB === 'form'"
+						:ref="(el) => bindPaneScroll('form:b', el)"
+						class="no-print lg:min-h-0 lg:overflow-y-auto"
+						@scroll.passive="savePaneScroll('form:b', $event)"
+					>
 						<ResumeForm
 							v-model="workspace.master"
 							:profile="activeProfile"
@@ -1175,6 +1216,7 @@ onMounted(async () => {
 						</div>
 						<ResumePreview
 							v-if="previewTabB === 'resume'"
+							scroll-key="preview:b:resume"
 							:resume="previewResume"
 							v-model:template="template"
 							v-model:accent="accent"
@@ -1186,25 +1228,38 @@ onMounted(async () => {
 							@add-section="createSection"
 							@delete-section="removeSection"
 						/>
-						<LetterPreview v-else :job="activeJob" :contact="workspace.master.contact" />
+						<LetterPreview v-else scroll-key="preview:b:letter" :job="activeJob" :contact="workspace.master.contact" />
 					</div>
 					<AgentPanel
 						v-else-if="paneB === 'agent'"
 						class="no-print"
 						:key="`${activeJob.id}-${agentKey}`"
+						:pane="'b'"
 						:job="activeJob"
 						:master="workspace.master"
 						@open-settings="settingsOpen = true"
 						@open-jd="setPane('b', 'jdpdf')"
 						@open-letter="revealLetter('b')"
 					/>
-					<div v-else-if="paneB === 'letter'" class="no-print lg:min-h-0 lg:overflow-y-auto">
+					<div
+						v-else-if="paneB === 'letter'"
+						:ref="(el) => bindPaneScroll('letter:b', el)"
+						class="no-print lg:min-h-0 lg:overflow-y-auto"
+						@scroll.passive="savePaneScroll('letter:b', $event)"
+					>
 						<CoverLetterForm :job="activeJob" :master="workspace.master" />
 					</div>
 					<div v-else-if="paneB === 'notes'" class="no-print lg:min-h-0 lg:overflow-y-auto">
 						<NotebookPanel v-model="workspace.master" :active-note-id="selectedNoteId" />
 					</div>
-					<JDViewer v-else class="no-print" :key="activeJob.id" :job="activeJob" @attached="promptJobInfo" />
+					<JDViewer
+						v-else
+						class="no-print"
+						:key="activeJob.id"
+						:scroll-key="`jd:b:${activeJob.id}`"
+						:job="activeJob"
+						@attached="promptJobInfo"
+					/>
 				</div>
 			</div>
 		</main>

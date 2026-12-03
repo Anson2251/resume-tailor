@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { getScroll, setScroll } from '../data/panelUi'
 import { NButton, NUpload, NUploadDragger } from 'naive-ui'
 import type { UploadOnChange } from 'naive-ui'
 import { attachJdPdf, jdBlobUrl, jdSourceLabel, loadJdPdf } from '../agent/jd'
@@ -7,6 +8,8 @@ import type { Job } from '../data/types'
 
 const props = defineProps<{
 	job: Job
+	/** panelUi key: extracted-text scroll survives pane switches. */
+	scrollKey?: string
 }>()
 
 const emit = defineEmits<{
@@ -14,6 +17,21 @@ const emit = defineEmits<{
 }>()
 
 const jdLabel = computed(() => jdSourceLabel(props.job) ?? '')
+
+const textScroll = ref<HTMLElement | null>(null)
+
+function restoreTextScroll(): void {
+	const el = textScroll.value
+	if (!el || !props.scrollKey) return
+	const saved = getScroll(props.scrollKey)
+	if (saved.top) el.scrollTop = saved.top
+}
+
+function onTextScroll(): void {
+	const el = textScroll.value
+	if (!el || !props.scrollKey) return
+	setScroll(props.scrollKey, { top: el.scrollTop })
+}
 
 const blobUrl = ref<string | null>(null)
 const loading = ref(false)
@@ -46,6 +64,9 @@ async function load(): Promise<void> {
 }
 
 watch(() => [props.job.id, props.job.jdSource?.pdfRefId, props.job.jdSource?.extractedAt], load, { immediate: true })
+onMounted(() => {
+	requestAnimationFrame(restoreTextScroll)
+})
 onBeforeUnmount(revoke)
 
 async function onPick(file: File | null): Promise<void> {
@@ -148,7 +169,7 @@ const onUploadChange: UploadOnChange = ({ file }) => {
 			title="Job description PDF"
 			class="min-h-[50vh] w-full flex-1 rounded-lg border border-default bg-neutral-primary"
 		/>
-		<div v-if="job.jobDescription" class="min-h-0 overflow-y-auto">
+		<div v-if="job.jobDescription" ref="textScroll" class="min-h-0 overflow-y-auto" @scroll.passive="onTextScroll">
 			<p class="mb-1 block text-xs font-semibold tracking-wide text-body-subtle uppercase">
 				Extracted text (read-only)
 			</p>

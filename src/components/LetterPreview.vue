@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { getScroll, setScroll } from '../data/panelUi'
 import { Icon } from '@vicons/utils'
 import { NButton, NInput, NPopover, NSelect } from 'naive-ui'
 import ModernLetterTemplate from './templates/letters/ModernLetterTemplate.vue'
@@ -39,6 +40,8 @@ import {
 const props = defineProps<{
 	job: Job
 	contact: Contact
+	/** panelUi key: preview scroll survives pane/tab switches. */
+	scrollKey?: string
 }>()
 
 const template = computed({
@@ -197,6 +200,21 @@ function handleAfterPrint(): void {
 }
 
 const printArea = ref<HTMLElement | null>(null)
+function restorePanelScroll(): void {
+	const el = printArea.value as HTMLElement | null
+	if (!el || !props.scrollKey) return
+	const saved = getScroll(props.scrollKey)
+	if (!saved.top && !saved.left) return
+	el.scrollTop = saved.top
+	el.scrollLeft = saved.left
+}
+
+function onPanelScroll(): void {
+	const el = printArea.value as HTMLElement | null
+	if (!el || !props.scrollKey) return
+	setScroll(props.scrollKey, { top: el.scrollTop, left: el.scrollLeft })
+}
+
 const dragging = ref(false)
 let dragX = 0
 let dragY = 0
@@ -250,6 +268,7 @@ onMounted(() => {
 	window.addEventListener('mousemove', onViewportMouseMove)
 	window.addEventListener('mouseup', onViewportMouseUp)
 	printArea.value?.addEventListener('wheel', onViewportWheel, { passive: false })
+	requestAnimationFrame(restorePanelScroll)
 })
 
 onBeforeUnmount(() => {
@@ -461,6 +480,7 @@ onBeforeUnmount(() => {
 		</div>
 		<div
 			ref="printArea"
+			@scroll.passive="onPanelScroll"
 			class="print-area block overflow-auto rounded-lg border border-default bg-neutral-tertiary/70 p-6 select-none lg:min-h-0 lg:flex-1"
 			:class="dragging ? 'cursor-grabbing' : 'cursor-grab'"
 			@mousedown="onViewportMouseDown"

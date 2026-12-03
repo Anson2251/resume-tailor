@@ -6,9 +6,15 @@ const props = withDefaults(
 		auto?: boolean
 		throttle?: number
 		smooth?: boolean
+		/** Scroll position to restore on mount (0/undefined keeps auto-scroll). */
+		initialTop?: number
 	}>(),
-	{ auto: undefined, throttle: 0, smooth: false },
+	{ auto: undefined, throttle: 0, smooth: false, initialTop: undefined },
 )
+
+const emit = defineEmits<{
+	(e: 'scroll', top: number): void
+}>()
 
 const container = ref<HTMLElement | null>(null)
 // Distance from the bottom (in px) within which we consider the user to be
@@ -30,6 +36,7 @@ const isAtBottom = (): boolean => {
 
 const onScroll = (): void => {
 	wasAtBottom = isAtBottom()
+	if (container.value) emit('scroll', container.value.scrollTop)
 }
 
 /**
@@ -59,7 +66,18 @@ onMounted(() => {
 	container.value.addEventListener('scroll', onScroll, { passive: true })
 	wasAtBottom = true
 
-	if (props.auto !== false) {
+	const restored = props.initialTop ?? 0
+	if (restored > 0) {
+		// Restore before the ResizeObserver starts following the bottom; a
+		// second pass after layout covers async content (chat thread mount).
+		container.value.scrollTop = restored
+		wasAtBottom = isAtBottom()
+		requestAnimationFrame(() => {
+			if (!container.value) return
+			container.value.scrollTop = restored
+			wasAtBottom = isAtBottom()
+		})
+	} else if (props.auto !== false) {
 		scrollToBottom(true)
 	}
 
@@ -91,6 +109,7 @@ onBeforeUnmount(() => {
 
 defineExpose({
 	scrollToBottom,
+	getScrollTop: () => container.value?.scrollTop ?? 0,
 })
 </script>
 

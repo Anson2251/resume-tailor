@@ -35,6 +35,15 @@ import {
 import { selectSibling } from '../agent/panes'
 import { jdSourceLabel } from '../agent/jd'
 import { jobMutations } from '../data/useWorkspace'
+import {
+	agentKey,
+	clearAgentDraft,
+	getAgentDraft,
+	getScroll,
+	setAgentDraft,
+	setScroll,
+	type PaneSide,
+} from '../data/panelUi'
 import { callWindowInputTokens, useAgentChat } from '../agent/useAgentChat'
 import { confirmDialog } from '../data/dialogs'
 import AutoScrollWrapper from './AutoScrollWrapper.vue'
@@ -44,6 +53,8 @@ import type { Job, MasterResume } from '../data/types'
 const props = defineProps<{
 	job: Job
 	master: MasterResume
+	/** Which pane hosts this panel — both panes can show an agent. */
+	pane: PaneSide
 }>()
 const emit = defineEmits<{
 	(e: 'open-settings'): void
@@ -51,7 +62,17 @@ const emit = defineEmits<{
 	(e: 'open-letter'): void
 }>()
 
-const input = ref('')
+const conversationId = computed(() => props.job.activeConversationId)
+const chatKey = computed(() => agentKey(props.pane, conversationId.value))
+// Restored once per mount: pane switches unmount the panel (v-if in App).
+const initialChatTop = getScroll(chatKey.value).top
+
+const input = ref(getAgentDraft(chatKey.value))
+watch(input, (value) => setAgentDraft(chatKey.value, value))
+watch(conversationId, () => {
+	// Each conversation keeps its own unsent draft.
+	input.value = getAgentDraft(chatKey.value)
+})
 const scroller = ref<InstanceType<typeof AutoScrollWrapper> | null>(null)
 
 /**
@@ -316,6 +337,7 @@ function send(): void {
 	// Empty immediately so the draft can't be edited/resent mid-generation;
 	// the box stays disabled via chat.sending until the run ends.
 	input.value = ''
+	clearAgentDraft(chatKey.value)
 	scrollToBottomAfterRender()
 	void chat.send(text)
 }
@@ -582,7 +604,12 @@ function saveEdit(id: string): void {
 		</div>
 		<template v-else>
 			<div class="flex min-h-0 flex-1 flex-col gap-2">
-				<AutoScrollWrapper ref="scroller" class="min-h-0 flex-1">
+				<AutoScrollWrapper
+					ref="scroller"
+					class="min-h-0 flex-1"
+					:initial-top="initialChatTop"
+					@scroll="(top) => setScroll(chatKey, { top })"
+				>
 					<div class="flex flex-col gap-2">
 						<div
 							v-for="(group, gi) in groups"
