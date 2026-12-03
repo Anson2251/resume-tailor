@@ -560,7 +560,6 @@ function saveEdit(id: string): void {
 	<div class="flex min-h-0 flex-1 flex-col gap-3">
 		<TailoringStepper
 			:job="job"
-			@open-jd="emit('open-jd')"
 			@map-gaps="fillMapGaps"
 			@mark-analyzed="markAnalyzed"
 			@open-preview="(doc) => emit('open-preview', doc)"

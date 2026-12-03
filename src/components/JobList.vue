@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Icon } from '@vicons/utils'
-import { NButton, NInput, NModal, NUpload } from 'naive-ui'
+import { NButton, NInput, NModal, NSpin, NUpload } from 'naive-ui'
 import type { UploadFileInfo } from 'naive-ui'
 import { Copy16Regular, Dismiss16Regular, Edit16Regular } from '../data/icons'
 import type { Job, MasterResume } from '../data/types'
+import { loadAgentSettings } from '../agent/agentSettings'
+import { extractPostingMeta } from '../agent/extract'
+import { JD_MAX_BYTES, JD_MAX_TEXT_CHARS, extractJdText } from '../agent/jd'
+import { getApiKey } from '../agent/keyring'
 
 const activeId = defineModel<string>({ required: true })
 const props = defineProps<{
@@ -12,7 +16,17 @@ const props = defineProps<{
 	master: MasterResume
 }>()
 const emit = defineEmits<{
-	(e: 'create', payload: { company: string; role: string; file: File | null }): void
+	(
+		e: 'create',
+		payload: {
+			company: string
+			role: string
+			postingId?: string
+			url?: string
+			file: File | null
+			text?: string
+		},
+	): void
 	(e: 'duplicate', id: string): void
 	(e: 'update', payload: { id: string; name: string; company: string; role: string }): void
 	(e: 'remove', id: string): void
@@ -39,11 +53,28 @@ function statusOf(job: Job): { dot: string; label: string } {
 }
 
 const showNew = ref(false)
+/** Whether the entry is Mira's posting triage or the manual fallback. */
+const miraChecked = ref(false)
+const miraReady = ref(false)
+const step = ref<'source' | 'analyzing' | 'confirm'>('source')
+const jdMode = ref<'paste' | 'pdf'>('paste')
+const jdText = ref('')
+const jdUrl = ref('')
 const company = ref('')
 const role = ref('')
+const postingId = ref('')
 const file = ref<File | null>(null)
 const uploadFiles = ref<UploadFileInfo[]>([])
 const fileError = ref('')
+const sourceError = ref('')
+const metaNote = ref('')
+const analyzingPhase = ref<'reading' | 'extracting'>('reading')
+/** Guards late extraction results after Cancel/close/reopen. */
+let analysisRun = 0
+
+const hasSource = computed(() => (jdMode.value === 'paste' ? !!jdText.value.trim() : !!file.value))
+const jdTooLong = computed(() => jdText.value.length > JD_MAX_TEXT_CHARS)
+const jdCount = computed(() => `${jdText.value.length.toLocaleString()} / ${JD_MAX_TEXT_CHARS.toLocaleString()}`)
 
 const showEdit = ref(false)
 const editId = ref('')
@@ -52,11 +83,52 @@ const editName = ref('')
 const editCompany = ref('')
 const editRole = ref('')
 
+watch(showNew, (open) => {
+	if (!open) {
+		analysisRun++
+		return
+	}
+	resetNew()
+	void checkMira()
+})
+
+/** Mira reads the posting only when a provider, a model and a key are all present. */
+async function checkMira(): Promise<void> {
+	miraChecked.value = false
+	miraReady.value = false
+	try {
+		const settings = loadAgentSettings()
+		const key = settings.provider ? await getApiKey(settings.provider) : null
+		miraReady.value = !!settings.provider && !!settings.modelId && !!key
+	} catch {
+		miraReady.value = false
+	} finally {
+		miraChecked.value = true
+	}
+}
+
+function resetNew(): void {
+	analysisRun++
+	analyzingPhase.value = 'reading'
+	step.value = 'source'
+	jdMode.value = 'paste'
+	jdText.value = ''
+	jdUrl.value = ''
+	company.value = ''
+	role.value = ''
+	postingId.value = ''
+	file.value = null
+	uploadFiles.value = []
+	fileError.value = ''
+	sourceError.value = ''
+	metaNote.value = ''
+}
+
 /** Local-only pick: NUpload never uploads (`default-upload` is off). */
 function onFileChange(data: { file: UploadFileInfo }): void {
 	const picked = data.file.file ?? null
 	fileError.value = ''
-	if (picked && picked.size > 10 * 1024 * 1024) {
+	if (picked && picked.size > JD_MAX_BYTES) {
 		fileError.value = 'That PDF is larger than 10MB.'
 		file.value = null
 		uploadFiles.value = []
@@ -66,13 +138,68 @@ function onFileChange(data: { file: UploadFileInfo }): void {
 	uploadFiles.value = picked ? [data.file] : []
 }
 
+/** Step 2: read the posting (PDF locally), then ask the model for its metadata. */
+async function startAnalysis(): Promise<void> {
+	if (!hasSource.value || step.value === 'analyzing') return
+	const run = ++analysisRun
+	sourceError.value = ''
+	metaNote.value = ''
+	analyzingPhase.value = 'reading'
+	step.value = 'analyzing'
+	let text = ''
+	if (jdMode.value === 'paste') {
+		text = jdText.value.trim()
+	} else {
+		const picked = file.value
+		if (!picked) return
+		try {
+			text = (await extractJdText(await picked.arrayBuffer())).text.trim()
+		} catch {
+			step.value = 'source'
+			sourceError.value = 'Could not read that PDF.'
+			return
+		}
+		if (!text) {
+			step.value = 'source'
+			sourceError.value = 'No selectable text in this PDF — paste the posting text instead.'
+			return
+		}
+	}
+	if (text.length > JD_MAX_TEXT_CHARS) {
+		step.value = 'source'
+		sourceError.value = 'That posting is too long — paste the posting body only.'
+		return
+	}
+	analyzingPhase.value = 'extracting'
+	const meta = await extractPostingMeta(text)
+	// Cancelled, closed, or restarted while the model was working: drop the result.
+	if (run !== analysisRun) return
+	if (meta) {
+		company.value = meta.company
+		role.value = meta.role
+		postingId.value = meta.postingId
+		metaNote.value = 'Read from the posting — fix anything that looks wrong before creating the job.'
+	} else {
+		metaNote.value = "Mira couldn't read the posting details — fill these in."
+	}
+	step.value = 'confirm'
+}
+
 function submitNew(): void {
-	emit('create', { company: company.value.trim(), role: role.value.trim(), file: file.value })
-	company.value = ''
-	role.value = ''
-	file.value = null
-	uploadFiles.value = []
-	fileError.value = ''
+	if (miraReady.value) {
+		if (step.value !== 'confirm') return
+		emit('create', {
+			company: company.value.trim(),
+			role: role.value.trim(),
+			postingId: postingId.value.trim(),
+			url: jdUrl.value.trim(),
+			file: jdMode.value === 'pdf' ? file.value : null,
+			text: jdMode.value === 'paste' ? jdText.value.trim() : undefined,
+		})
+	} else {
+		emit('create', { company: company.value.trim(), role: role.value.trim(), file: file.value })
+	}
+	resetNew()
 	showNew.value = false
 }
 
@@ -200,12 +327,16 @@ function rowClass(active: boolean): string {
 			v-model:show="showNew"
 			preset="card"
 			:bordered="false"
-			:style="{ width: '480px', maxWidth: 'calc(100vw - 32px)' }"
+			:style="{ width: '520px', maxWidth: 'calc(100vw - 32px)' }"
 		>
 			<template #header>
 				<h3 class="text-base font-semibold">New job</h3>
 			</template>
-			<div class="flex flex-col gap-4">
+			<div v-if="!miraChecked" class="flex items-center gap-2 py-4 text-sm text-body-subtle">
+				<NSpin :size="14" />
+				Checking Mira…
+			</div>
+			<div v-else-if="!miraReady" class="flex flex-col gap-4">
 				<label class="flex flex-col gap-1">
 					<span class="text-[13px] font-medium text-body">Company</span>
 					<NInput v-model:value="company" placeholder="Acme Inc." />
@@ -232,14 +363,107 @@ function rowClass(active: boolean): string {
 					</div>
 					<p v-if="fileError" class="mt-1 text-xs text-danger">{{ fileError }}</p>
 					<p v-else class="mt-1 text-xs text-body-subtle">
-						The JD text is read-only — replaced by uploading a new file.
+						Optional — you can attach the posting later from the JD pane.
 					</p>
 				</div>
 			</div>
+			<div v-else-if="step === 'source'" class="flex flex-col gap-3">
+				<p class="text-xs text-body-subtle">
+					Add the posting and Mira will find the company, role and posting number for you.
+				</p>
+				<div class="flex gap-2">
+					<NButton size="small" :type="jdMode === 'paste' ? 'primary' : 'default'" @click="jdMode = 'paste'">
+						Paste text
+					</NButton>
+					<NButton size="small" :type="jdMode === 'pdf' ? 'primary' : 'default'" @click="jdMode = 'pdf'">PDF</NButton>
+				</div>
+				<template v-if="jdMode === 'paste'">
+					<NInput
+						v-model:value="jdText"
+						type="textarea"
+						:autosize="{ minRows: 7, maxRows: 14 }"
+						placeholder="Paste the posting body here"
+					/>
+					<p class="text-xs" :class="jdTooLong ? 'text-danger' : 'text-body-subtle'">
+						{{ jdCount }}<span v-if="jdTooLong"> — paste the posting body only</span>
+					</p>
+				</template>
+				<template v-else>
+					<div class="flex items-center gap-2">
+						<span class="inline-flex shrink-0">
+							<NUpload
+								v-model:file-list="uploadFiles"
+								accept="application/pdf,.pdf"
+								:default-upload="false"
+								:show-file-list="false"
+								@change="onFileChange"
+							>
+								<NButton size="small" secondary>Choose PDF</NButton>
+							</NUpload>
+						</span>
+						<span class="min-w-0 flex-1 truncate text-xs text-body-subtle">{{ file?.name || 'No PDF selected' }}</span>
+					</div>
+					<p v-if="fileError" class="text-xs text-danger">{{ fileError }}</p>
+				</template>
+				<label class="flex flex-col gap-1">
+					<span class="text-[13px] font-medium text-body">Posting URL (optional)</span>
+					<NInput v-model:value="jdUrl" placeholder="https://…" />
+				</label>
+				<p v-if="sourceError" class="text-xs text-danger">{{ sourceError }}</p>
+			</div>
+			<div v-else-if="step === 'analyzing'" class="flex flex-col gap-2 py-3 text-sm">
+				<div class="flex items-center gap-2">
+					<span v-if="analyzingPhase === 'extracting'" class="text-emerald-600 dark:text-emerald-400">✓</span>
+					<NSpin v-else :size="14" />
+					<span>Read the posting</span>
+				</div>
+				<div
+					class="flex items-center gap-2"
+					:class="analyzingPhase === 'extracting' ? 'text-body' : 'text-body-subtle'"
+				>
+					<NSpin v-if="analyzingPhase === 'extracting'" :size="14" />
+					<span v-else class="w-3.5 text-center">·</span>
+					<span>Find the company, role and posting number</span>
+				</div>
+			</div>
+			<div v-else class="flex flex-col gap-4">
+				<p class="text-xs text-body-subtle">{{ metaNote }}</p>
+				<label class="flex flex-col gap-1">
+					<span class="text-[13px] font-medium text-body">Company</span>
+					<NInput v-model:value="company" placeholder="Acme Inc." />
+				</label>
+				<label class="flex flex-col gap-1">
+					<span class="text-[13px] font-medium text-body">Role</span>
+					<NInput v-model:value="role" placeholder="Frontend Engineer" />
+				</label>
+				<label class="flex flex-col gap-1">
+					<span class="text-[13px] font-medium text-body">Posting number</span>
+					<NInput v-model:value="postingId" placeholder="Optional" />
+				</label>
+				<p class="text-xs text-body-subtle">
+					{{ jdMode === 'pdf' ? file?.name || 'PDF posting' : `${jdText.length.toLocaleString()} characters pasted` }}
+				</p>
+			</div>
 			<template #footer>
 				<div class="flex justify-end gap-2">
-					<NButton secondary @click="showNew = false">Cancel</NButton>
-					<NButton type="primary" @click="submitNew">Create job</NButton>
+					<template v-if="!miraChecked">
+						<NButton secondary @click="showNew = false">Cancel</NButton>
+					</template>
+					<template v-else-if="!miraReady">
+						<NButton secondary @click="showNew = false">Cancel</NButton>
+						<NButton type="primary" @click="submitNew">Create job</NButton>
+					</template>
+					<template v-else-if="step === 'source'">
+						<NButton secondary @click="showNew = false">Cancel</NButton>
+						<NButton type="primary" :disabled="!hasSource" @click="startAnalysis">Continue</NButton>
+					</template>
+					<template v-else-if="step === 'analyzing'">
+						<NButton secondary @click="showNew = false">Cancel</NButton>
+					</template>
+					<template v-else>
+						<NButton secondary @click="step = 'source'">Back</NButton>
+						<NButton type="primary" @click="submitNew">Create job</NButton>
+					</template>
 				</div>
 			</template>
 		</NModal>

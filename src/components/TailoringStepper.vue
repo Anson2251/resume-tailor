@@ -14,7 +14,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-	(e: 'open-jd'): void
 	(e: 'map-gaps'): void
 	(e: 'mark-analyzed'): void
 	(e: 'open-preview', doc: 'resume' | 'letter'): void
@@ -46,10 +45,7 @@ const progress = computed(() => tailoringProgress(props.job))
 					{{ stage.label }}
 				</span>
 				<span class="min-w-0 flex-1 truncate text-body-subtle">{{ stage.detail }}</span>
-				<template v-if="stage.id === 'jd' && !stage.done">
-					<NButton size="tiny" secondary @click="emit('open-jd')">Open JD</NButton>
-				</template>
-				<template v-else-if="stage.id === 'analyzed' && !stage.done">
+				<template v-if="stage.id === 'analyzed' && !stage.done">
 					<NButton size="tiny" secondary @click="emit('map-gaps')">Map my gaps</NButton>
 					<NButton size="tiny" quaternary @click="emit('mark-analyzed')">Mark analyzed</NButton>
 				</template>

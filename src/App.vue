@@ -53,7 +53,7 @@ import {
 } from './data/useWorkspace'
 import { resolvePaneViews, selectPaneView, syncPreviewTabs, type PaneView, type PreviewTab } from './agent/panes'
 import { getScroll, setScroll } from './data/panelUi'
-import { attachJdPdf, copyJdPdf, loadJdPdf, pruneJdPdfs, referencedJdPdfs } from './agent/jd'
+import { attachJdPdf, copyJdPdf, loadJdPdf, pruneJdPdfs, referencedJdPdfs, setJdContent } from './agent/jd'
 import { isElectron, exportPdfFile, notifyRendererReady, openExternalUrl, revealInFolder } from './data/persistence'
 import { getStore } from './data/store'
 import {
@@ -401,9 +401,31 @@ function clearAll(): void {
 
 // --- Jobs ---
 
-function createJob(payload: { company: string; role: string; file: File | null }) {
+interface NewJobPayload {
+	company: string
+	role: string
+	postingId?: string
+	url?: string
+	file: File | null
+	text?: string
+}
+
+function createJob(payload: NewJobPayload) {
 	const job = createJobInStore({ company: payload.company, role: payload.role })
-	if (payload.file) {
+	const postingId = payload.postingId?.trim()
+	if (postingId) job.letter.postingNumber = postingId
+	const url = payload.url?.trim()
+	if (url) job.jobUrl = url
+	if (payload.text?.trim()) {
+		void setJdContent(job, {
+			text: payload.text,
+			url,
+			source: { kind: 'pasted', filename: '(pasted text)', pageCount: 0, pdfRefId: '' },
+		}).then((res) => {
+			if (res.error) void notifyDialog({ title: 'Could not attach JD', body: res.error })
+			else if (res.warning) void notifyDialog({ title: 'JD attached with a warning', body: res.warning })
+		})
+	} else if (payload.file) {
 		void attachJdPdf(job, payload.file).then((res) => {
 			if (res.error) void notifyDialog({ title: 'Could not attach JD', body: res.error })
 			else if (res.warning) void notifyDialog({ title: 'JD attached with a warning', body: res.warning })
