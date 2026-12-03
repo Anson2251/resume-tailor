@@ -10,7 +10,6 @@ import {
 	duplicateJob,
 	findItemList,
 	jobMutations,
-	loadSampleWorkspace,
 	markWorkspaceLoaded,
 	onUndoExpired,
 	persistWorkspaceNow,
@@ -184,7 +183,7 @@ describe('workspace store', () => {
 	})
 
 	it('snapshots plain JSON that does not alias the store', () => {
-		loadSampleWorkspace()
+		restoreWorkspace(null)
 		const snap = workspaceSnapshot()
 		expect(JSON.parse(JSON.stringify(snap))).toEqual(snap)
 		snap.jobs[0].name = 'mutated'

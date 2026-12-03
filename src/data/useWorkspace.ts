@@ -72,15 +72,6 @@ export function restoreWorkspace(raw: unknown | null): void {
 	Object.assign(workspace, restored ?? sampleWorkspace())
 }
 
-/** Replace the whole workspace (import, clear, sample). */
-export function replaceWorkspace(next: WorkspaceData): void {
-	Object.assign(workspace, next)
-}
-
-export function loadSampleWorkspace(): void {
-	Object.assign(workspace, sampleWorkspace())
-}
-
 export function clearWorkspace(): void {
 	Object.assign(workspace, blankWorkspace())
 }

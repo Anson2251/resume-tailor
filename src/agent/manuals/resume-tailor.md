@@ -74,9 +74,9 @@ Mechanics only — for the work itself, read the manual that owns it:
 
 ## Sample data: Bob Smith is just an example
 
-- The built-in sample workspace ("Load sample") uses **Bob Smith** (`bob.smith@example.com`, `bobsmith.example.com`, Acme Corp, …) as placeholder content so new users see a filled resume. Treat it as example data, never as any real person's history.
-- When the workspace still holds the sample, say so and point at Load sample / Clear / import: tailoring the sample produces a tailored sample, not their resume. Never draft cover letters or claims from sample facts as if they were the user's — apply the honesty rule and ask for their real details first.
-- Reverse case: a real user may actually be called Bob Smith. Never assume the name alone means sample data. Tell sample apart by its markers (`example.com` contacts, `linkedin.com/in/bob-smith-example`, Acme Corp / Bright Studio entries), or simply ask whether they loaded the sample. When in doubt, ask — never discard real data as placeholder.
+- A brand-new install starts on the built-in sample workspace, which uses **Bob Smith** (`bob.smith@example.com`, `bobsmith.example.com`, Acme Corp, …) as placeholder content so the app opens with a filled resume. The sample is seeded only when the database is empty — there is no "load sample" action. Treat it as example data, never as any real person's history.
+- When the workspace still holds the sample, say so and point at Clear / import: tailoring the sample produces a tailored sample, not their resume. Never draft cover letters or claims from sample facts as if they were the user's — apply the honesty rule and ask for their real details first.
+- Reverse case: a real user may actually be called Bob Smith. Never assume the name alone means sample data. Tell sample apart by its markers (`example.com` contacts, `linkedin.com/in/bob-smith-example`, Acme Corp / Bright Studio entries), or simply ask whether their workspace is still the first-run sample. When in doubt, ask — never discard real data as placeholder.
 
 ## What not to do
 

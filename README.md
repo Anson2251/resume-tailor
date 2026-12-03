@@ -63,7 +63,8 @@ No accounts, no duplicated content — and your workspace stays local except for
 ### 💾 Private by design
 
 - The whole workspace **auto-saves locally** — IndexedDB on web, SQLite in the
-  desktop app; **Load sample** / **Clear** helpers in the top bar. API keys are
+  desktop app; a sample workspace is seeded only on a fresh, empty database,
+  and **Clear** lives in the top bar. API keys are
   never in the workspace file: OS keychain on desktop, session memory on web.
 - **Import / Export buttons** — move your workspace (master + all profiles) between browsers as a minified JSON file. Import also accepts older single-resume files, which are migrated into a profile, and asks before replacing your current content.
 - **Light / dark workspace** toggle in the top bar (persisted, follows the OS setting until you pick one) — the resume page itself always stays light so the printout never changes. The GitHub icon next to it links to the repo.
@@ -76,7 +77,7 @@ No accounts, no duplicated content — and your workspace stays local except for
 > 1. **Everything you export is true** — real employers, dates, degrees, skills, and outcomes you can defend in an interview.
 > 2. **You won't fabricate through this tool** — no invented experience, inflated metrics, or implied expertise you don't hold, including stuffing a posting's vocabulary into skills you lack. This covers asking Mira to generate such content as well as typing it in yourself.
 > 3. **You understand why** — a job won with invented lines is a job you are not suited for and will struggle in, and each such offer is one a genuinely suitable candidate loses. Employers who discover dishonesty rescind offers and terminate hires.
-> 4. **The sample workspace (Bob Smith) is placeholder data** — replace it with your own history before applying anywhere.
+> 4. **The first-run sample workspace (Bob Smith) is placeholder data** — replace it with your own history before applying anywhere.
 > 5. **Check your institution's GenAI policy first.** Many universities and employers restrict AI use in applications. If yours bans it, do not use Mira's agent features. Where AI use is allowed, use it fairly: Mira can advise and speed up tailoring, but it can also hallucinate — verify every suggestion against your real history, keep your own ideas central, and never let it write claims you can't personally vouch for. You own every line you submit.
 >
 > Mira is designed to ask for evidence rather than guess, and to flag gaps you don't yet meet — please don't work around that. This statement governs use of the app; the code itself remains under the MIT license, free to copy, modify, and distribute. Your data stays on your device — nothing is sent anywhere except to the AI provider you configure, when you use the agent.

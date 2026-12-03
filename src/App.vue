@@ -7,7 +7,6 @@ import {
 	Broom16Regular,
 	ChevronLeft16Regular,
 	ChevronRight16Regular,
-	DocumentAdd16Regular,
 	DocumentArrowDown16Regular,
 	Search16Regular,
 	Settings16Regular,
@@ -40,7 +39,6 @@ import {
 	createJob as createJobInStore,
 	createSection as createSectionInStore,
 	duplicateJob as duplicateJobInStore,
-	loadSampleWorkspace,
 	markWorkspaceLoaded,
 	onUndoExpired,
 	persistWorkspaceNow,
@@ -379,18 +377,6 @@ async function restore(): Promise<void> {
 		console.error('[workspace] restore failed, using the sample workspace:', error)
 		restoreWorkspace(null)
 	}
-}
-
-function loadSample(): void {
-	void confirmDialog({
-		title: 'Load sample workspace?',
-		body: 'Your current content and jobs will be replaced by the sample data.',
-		confirmLabel: 'Load sample',
-		danger: true,
-	}).then((ok) => {
-		if (!ok) return
-		loadSampleWorkspace()
-	})
 }
 
 function clearAll(): void {
@@ -819,12 +805,6 @@ onMounted(async () => {
 
 				<div class="flex items-center gap-2">
 					<NButtonGroup>
-						<NButton size="small" secondary @click="loadSample">
-							<template #icon>
-								<Icon size="16"><DocumentAdd16Regular /></Icon>
-							</template>
-							Load sample
-						</NButton>
 						<NButton size="small" secondary @click="clearAll">
 							<template #icon>
 								<Icon size="16"><Broom16Regular /></Icon>
