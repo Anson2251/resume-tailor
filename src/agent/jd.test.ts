@@ -280,3 +280,54 @@ describe('jdBlock for a pasted job', () => {
 		expect(block).not.toContain('0 pages')
 	})
 })
+
+describe('workflow declarations on a JD change', () => {
+	function makeStore() {
+		const blobs = new Map<string, ArrayBuffer>()
+		return {
+			getDoc: async () => null,
+			setDoc: async () => {},
+			getBlob: async (key: string) => blobs.get(key) ?? null,
+			putBlob: async (key: string, data: ArrayBuffer) => void blobs.set(key, data),
+			deleteBlob: async (key: string) => void blobs.delete(key),
+			listBlobs: async () => [...blobs.keys()],
+		}
+	}
+
+	it('resets analyzed/ready and keeps the user work when the posting changes', async () => {
+		const job = blankJob('Acme', blankResume())
+		job.jobDescription = 'Old posting.'
+		job.jdSource = {
+			sourceKind: 'pdf',
+			filename: 'old.pdf',
+			pageCount: 1,
+			extractedAt: '2026-01-01T00:00:00.000Z',
+			pdfRefId: 'j.pdf',
+		}
+		job.workflow = { analyzed: true, analyzedBy: 'user', ready: true }
+		job.overrides = { item: { role: 'Tailored' } }
+		job.letter.body = 'Dear team,'
+
+		const res = await setJdContent(
+			job,
+			{ text: 'New posting.', source: { kind: 'pasted', filename: '(pasted text)', pageCount: 0, pdfRefId: '' } },
+			makeStore(),
+		)
+
+		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+		expect(job.overrides).toEqual({ item: { role: 'Tailored' } })
+		expect(job.letter.body).toBe('Dear team,')
+		expect(res.notice).toMatch(/Posting changed/)
+	})
+
+	it('says nothing when there were no declarations to reset', async () => {
+		const job = blankJob('Acme', blankResume())
+		const res = await setJdContent(
+			job,
+			{ text: 'First posting.', source: { kind: 'pasted', filename: '(pasted text)', pageCount: 0, pdfRefId: '' } },
+			makeStore(),
+		)
+		expect(res.notice).toBeUndefined()
+		expect(job.workflow).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+	})
+})

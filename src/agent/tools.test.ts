@@ -38,6 +38,7 @@ function mutate() {
 		saveNote: vi.fn(() => null),
 		deleteNote: vi.fn(() => false),
 		patchNote: vi.fn((): PatchResult => ({ ok: false, reason: 'not_found', matches: 0 })),
+		markAnalyzed: vi.fn(),
 	}
 }
 
@@ -433,5 +434,33 @@ describe('notebook', () => {
 		expect(badId.details).toMatchObject({ error: true })
 		const emptySearch = await patch.execute('n-patch-empty', { id: 'n1', search: '', replace: 'y' })
 		expect(emptySearch.details).toMatchObject({ error: true })
+	})
+})
+
+describe('mark_analyzed', () => {
+	it('records Mira as the analyst on a job', async () => {
+		const m = mutate()
+		const tools = agentToolsFor(
+			{ id: 'j1', kind: 'job', view: { experience: [] }, overrides: {} } as never,
+			masterWith([]),
+			m,
+		)
+		const tool = tools.find((t) => t.name === 'mark_analyzed')!
+		const res = await tool.execute('call-1', {})
+		expect(m.markAnalyzed).toHaveBeenCalledWith('mira')
+		expect((res.content[0] as { text: string }).text).toContain('analyzedBy')
+	})
+
+	it('refuses on Master', async () => {
+		const m = mutate()
+		const tools = agentToolsFor(
+			{ id: 'm1', kind: 'master', view: { experience: [] }, overrides: {} } as never,
+			masterWith([]),
+			m,
+		)
+		const tool = tools.find((t) => t.name === 'mark_analyzed')!
+		const res = await tool.execute('call-1', {})
+		expect(m.markAnalyzed).not.toHaveBeenCalled()
+		expect((res.content[0] as { text: string }).text).toMatch(/Error: Master/)
 	})
 })

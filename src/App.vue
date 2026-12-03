@@ -216,6 +216,13 @@ function setPreviewTab(which: 'a' | 'b', tab: PreviewTab): void {
 	previewTabB.value = nextB
 }
 
+/** Deep-link a preview document into whichever pane already previews, else pane A. */
+function openPreview(doc: 'resume' | 'letter'): void {
+	const which: 'a' | 'b' = paneA.value === 'preview' ? 'a' : paneB.value === 'preview' ? 'b' : 'a'
+	setPane(which, 'preview')
+	setPreviewTab(which, doc)
+}
+
 /** Jump to the letter for review: prefer the preview tab, else open the letter form. */
 function revealLetter(which: 'a' | 'b'): void {
 	if (paneA.value === 'preview') {
@@ -1094,6 +1101,7 @@ onMounted(async () => {
 						@open-settings="settingsOpen = true"
 						@open-jd="setPane('a', 'jdpdf')"
 						@open-letter="revealLetter('a')"
+						@open-preview="openPreview"
 					/>
 					<div
 						v-else-if="paneA === 'letter'"
@@ -1220,6 +1228,7 @@ onMounted(async () => {
 						@open-settings="settingsOpen = true"
 						@open-jd="setPane('b', 'jdpdf')"
 						@open-letter="revealLetter('b')"
+						@open-preview="openPreview"
 					/>
 					<div
 						v-else-if="paneB === 'letter'"

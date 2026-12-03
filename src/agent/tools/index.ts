@@ -5,6 +5,7 @@ import { letterTools } from './letter'
 import { manualTools } from './manual'
 import { notesTools } from './notes'
 import { resumeTools } from './resume'
+import { workflowTools } from './workflow'
 import type { JobMutations } from './types'
 
 /**
@@ -21,6 +22,7 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 	const manual = manualTools()
 	const notes = notesTools(ctx)
 	const letter = letterTools(ctx)
+	const workflow = workflowTools(ctx)
 
 	// Order matches the pre-split tools array exactly — it is part of the prompt contract.
 	return [
@@ -41,5 +43,6 @@ export function agentToolsFor(job: Job, master: MasterResume, mutate: JobMutatio
 		letter.updateCoverLetter,
 		letter.updateLetterField,
 		resume.setVisibility,
+		workflow.markAnalyzed,
 	]
 }

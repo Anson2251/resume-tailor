@@ -190,6 +190,13 @@ export interface JdSource {
 	pdfRefId: string
 }
 
+/** Explicit tailoring declarations (0.3.0 Phase B). Stages 1/3/4 are derived. */
+export interface JobWorkflow {
+	analyzed: boolean
+	analyzedBy: 'user' | 'mira' | null
+	ready: boolean
+}
+
 export interface Job extends Profile {
 	kind: 'master' | 'job'
 	company: string
@@ -205,6 +212,7 @@ export interface Job extends Profile {
 	/** Page size for cover-letter export (independent from the resume). */
 	letterPaperSize: PaperSize
 	jdSource: JdSource | null
+	workflow: JobWorkflow
 	conversations: Conversation[]
 	activeConversationId: string | null
 }

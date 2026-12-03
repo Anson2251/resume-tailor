@@ -27,6 +27,22 @@ describe('job context grounding', () => {
 		expect(ctx).toContain('Frontend engineer.')
 	})
 
+	it('appends the tailoring progress line for jobs only', () => {
+		const master = blankResume()
+		const job = blankJob('Acme job', master)
+		job.jobDescription = 'We need Vue.'
+		job.workflow = { analyzed: true, analyzedBy: 'user', ready: false }
+		job.overrides = { item: { role: 'Tailored' } }
+		job.letter.body = 'Dear team,'
+		expect(buildJobContext(job, master)).toContain(
+			'Tailoring: JD attached · analyzed by you · 1 override · letter drafted · not ready',
+		)
+
+		const masterJob = blankJob('Master', master, { isMaster: true })
+		const masterCtx = buildJobContext(masterJob, master)
+		expect(masterCtx).not.toContain('Tailoring:')
+	})
+
 	it('appends live context after the editable base prompt', () => {
 		const master = blankResume()
 		const job = blankJob('Test job', master)

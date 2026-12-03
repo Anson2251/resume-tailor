@@ -138,6 +138,7 @@ function testMutate(seen: { overrides: [string, Record<string, string | boolean>
 		saveNote: () => null,
 		deleteNote: () => false,
 		patchNote: (): PatchResult => ({ ok: false, reason: 'not_found', matches: 0 }),
+		markAnalyzed: () => {},
 	}
 }
 

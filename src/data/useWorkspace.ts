@@ -315,6 +315,22 @@ export function removeSectionNow(index: number, id: string, itemIds: Set<string>
 	}
 }
 
+// --- Tailoring workflow ----------------------------------------------------
+
+/** Explicit "analysis done" declaration: the user's button or Mira's mark_analyzed tool. */
+export function markJobAnalyzed(job: Job, by: 'user' | 'mira'): void {
+	job.workflow = {
+		...(job.workflow || { analyzed: false, analyzedBy: null, ready: false }),
+		analyzed: true,
+		analyzedBy: by,
+	}
+}
+
+/** Explicit "ready to export" declaration — never inferred. */
+export function markJobReady(job: Job): void {
+	job.workflow = { ...(job.workflow || { analyzed: false, analyzedBy: null, ready: false }), ready: true }
+}
+
 // --- Overrides -------------------------------------------------------------
 
 /** Drop every per-job override on the active profile. */
@@ -402,6 +418,7 @@ export function jobMutations(job: Job, master: MasterResume): Omit<JobMutations,
 			return true
 		},
 		patchNote: (id, search, replace) => patchNoteInList((master.notes ??= []), id, search, replace),
+		markAnalyzed: (by) => markJobAnalyzed(job, by),
 	}
 }
 

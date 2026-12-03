@@ -21,6 +21,8 @@ export interface JobMutations {
 	saveNote: (note: { id?: string; title: string; body: string }) => MemoryNote | null
 	deleteNote: (id: string) => boolean
 	patchNote: (id: string, search: string, replace: string) => PatchResult
+	/** Record that the gap analysis is done (stage 2 provenance). */
+	markAnalyzed: (by: 'user' | 'mira') => void
 }
 
 /** Outcome of a notebook string patch: exactly-one-match replaces, anything else refuses. */

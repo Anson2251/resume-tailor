@@ -2,6 +2,7 @@ import type { Job, MasterResume, PreviewResume } from '../data/types'
 import { RESUME_FIELD_CHARS, serializeResumeSnapshot, truncate } from '../data/serialize'
 import { buildPreview } from '../data/workspace'
 import { jdSourceLabel } from './jd'
+import { tailoringProgress } from '../data/progress'
 
 export const JD_CONTEXT_CHARS = 6000
 export const COVER_LETTER_CONTEXT_CHARS = 2000
@@ -72,6 +73,7 @@ export function buildJobContext(job: Job, master: MasterResume): string {
 		`## Active job: ${job.name || '(untitled)'}`,
 		...(scope ? [scope, ''] : []),
 		jdBlock(job),
+		...(job.kind === 'job' ? [tailoringProgress(job).summary] : []),
 		'',
 		'## Tailored resume snapshot',
 		resumeSnapshot(job, master),

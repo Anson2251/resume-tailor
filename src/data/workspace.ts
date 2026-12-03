@@ -24,6 +24,7 @@ import {
 import type {
 	Contact,
 	ContentItem,
+	JobWorkflow,
 	CustomSection,
 	Job,
 	MasterResume,
@@ -106,6 +107,22 @@ export function blankProfile(name: string, master: MasterResume, opts: BlankProf
 	}
 }
 
+/** Every job starts with no explicit workflow declarations. */
+export function blankWorkflow(): JobWorkflow {
+	return { analyzed: false, analyzedBy: null, ready: false }
+}
+
+/** Legacy saves have no `workflow`; a stale `analyzedBy` without `analyzed` is dropped. */
+function normalizeWorkflow(raw: any): JobWorkflow {
+	const analyzed = raw?.analyzed === true
+	const by = raw?.analyzedBy
+	return {
+		analyzed,
+		analyzedBy: analyzed && (by === 'user' || by === 'mira') ? by : null,
+		ready: raw?.ready === true,
+	}
+}
+
 export interface BlankJobOptions extends BlankProfileOptions {
 	company?: string
 	jobTitleTarget?: string
@@ -130,6 +147,7 @@ export function blankJob(name: string, master: MasterResume, opts: BlankJobOptio
 		letterDensity: profile.density,
 		letterPaperSize: profile.paperSize,
 		jdSource: null,
+		workflow: blankWorkflow(),
 		conversations: [first],
 		activeConversationId: first.id,
 	}
@@ -413,6 +431,7 @@ function toJob(profile: Profile, raw: any): Job {
 		letterDensity: normalizeDensity(raw?.letterDensity ?? profile.density),
 		letterPaperSize: normalizePaperSize(raw?.letterPaperSize ?? profile.paperSize),
 		jdSource: isMaster ? null : normalizeJdSource(raw?.jdSource),
+		workflow: isMaster ? blankWorkflow() : normalizeWorkflow(raw?.workflow),
 		conversations,
 		activeConversationId:
 			typeof raw?.activeConversationId === 'string' && conversations.some((c) => c.id === raw.activeConversationId)

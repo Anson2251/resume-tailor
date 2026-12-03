@@ -228,3 +228,44 @@ describe('v3 jdSource normalization', () => {
 		expect(ws.jobs[0].jdSource).toBe(null)
 	})
 })
+
+type WorkflowShape = { analyzed: boolean; analyzedBy: string | null; ready: boolean }
+
+describe('v3 workflow normalization', () => {
+	const read = (raw: unknown) => (migrate(raw) as unknown as { jobs: { workflow: WorkflowShape }[] }).jobs[0].workflow
+
+	it('defaults a legacy save without workflow', () => {
+		expect(read(rawWorkspace(rawJob()))).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+	})
+
+	it('keeps an explicit analysis and its provenance', () => {
+		expect(read(rawWorkspace(rawJob({ workflow: { analyzed: true, analyzedBy: 'user', ready: true } })))).toEqual({
+			analyzed: true,
+			analyzedBy: 'user',
+			ready: true,
+		})
+	})
+
+	it('drops a stale provenence when analyzed is false', () => {
+		expect(read(rawWorkspace(rawJob({ workflow: { analyzed: false, analyzedBy: 'user', ready: false } })))).toEqual({
+			analyzed: false,
+			analyzedBy: null,
+			ready: false,
+		})
+	})
+
+	it('ignores junk provenance values', () => {
+		expect(read(rawWorkspace(rawJob({ workflow: { analyzed: true, analyzedBy: 'somebody', ready: 'yes' } })))).toEqual({
+			analyzed: true,
+			analyzedBy: null,
+			ready: false,
+		})
+	})
+
+	it('never gives Master a workflow', () => {
+		const raw = rawWorkspace(
+			rawJob({ kind: 'master', master: true, workflow: { analyzed: true, analyzedBy: 'mira', ready: true } }),
+		)
+		expect(read(raw)).toEqual({ analyzed: false, analyzedBy: null, ready: false })
+	})
+})

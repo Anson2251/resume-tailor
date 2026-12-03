@@ -77,6 +77,8 @@ export function jdBlobUrl(data: ArrayBuffer, mime = 'application/pdf'): string {
 export interface AttachResult {
 	error?: string
 	warning?: string
+	/** One-line follow-up worth showing (e.g. workflow declarations were reset). */
+	notice?: string
 }
 
 /** Human label for the JD provenance, shared by the viewer, chat notice, and prompt. */
@@ -136,6 +138,9 @@ export async function setJdContent(job: Job, content: JdContent, store: Store = 
 			error: `That posting is too long — paste the posting body only (max ${JD_MAX_TEXT_CHARS.toLocaleString()} characters).`,
 		}
 
+	// A different posting invalidates the explicit workflow declarations below.
+	const beforePrint = jdFingerprint(job)
+	const hadDeclarations = job.workflow?.analyzed === true || job.workflow?.ready === true
 	const previousPdfRef = job.jdSource?.pdfRefId || ''
 	const { source } = content
 	job.jobDescription = text
@@ -149,6 +154,13 @@ export async function setJdContent(job: Job, content: JdContent, store: Store = 
 	const url = content.url?.trim()
 	if (url) job.jobUrl = url
 
+	let notice: string | undefined
+	if (jdFingerprint(job) !== beforePrint) {
+		// Declarations reset; the user's overrides and letter body are kept.
+		job.workflow = { analyzed: false, analyzedBy: null, ready: false }
+		if (hadDeclarations) notice = 'Posting changed — re-check before exporting.'
+	}
+
 	// A pasted/imported posting replaces the PDF: its bytes are orphaned now.
 	// Best effort — `pruneJdPdfs` remains the backstop on the next restore.
 	if (previousPdfRef && source.kind !== 'pdf' && previousPdfRef !== job.jdSource.pdfRefId) {
@@ -158,7 +170,7 @@ export async function setJdContent(job: Job, content: JdContent, store: Store = 
 			console.warn('[jd] dropping the replaced PDF failed:', error)
 		}
 	}
-	return {}
+	return notice ? { notice } : {}
 }
 
 /** Replace a job's JD from a picked PDF file. Updates jobDescription (readonly) + jdSource. */
@@ -192,12 +204,13 @@ export async function attachJdPdf(
 			store,
 		)
 		if (res.error) return res
+		if (!text.trim())
+			return { ...res, warning: 'No selectable text in this PDF — the agent will work from the filename only.' }
+		return res
 	} catch (error) {
 		console.error('[jd] storing the PDF failed:', error)
 		return { error: 'Could not store that PDF.' }
 	}
-	if (!text.trim()) return { warning: 'No selectable text in this PDF — the agent will work from the filename only.' }
-	return {}
 }
 
 /** Type re-export so callers can address provenance without importing types.ts. */

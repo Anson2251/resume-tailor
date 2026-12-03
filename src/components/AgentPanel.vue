@@ -34,7 +34,7 @@ import {
 } from '../agent/conversations'
 import { selectSibling } from '../agent/panes'
 import { jdSourceLabel } from '../agent/jd'
-import { jobMutations } from '../data/useWorkspace'
+import { jobMutations, markJobAnalyzed, markJobReady } from '../data/useWorkspace'
 import {
 	agentKey,
 	clearAgentDraft,
@@ -48,6 +48,7 @@ import { callWindowInputTokens, useAgentChat } from '../agent/useAgentChat'
 import { confirmDialog } from '../data/dialogs'
 import AutoScrollWrapper from './AutoScrollWrapper.vue'
 import StreamMarkdown from './StreamMarkdown.vue'
+import TailoringStepper from './TailoringStepper.vue'
 import type { Job, MasterResume } from '../data/types'
 
 const props = defineProps<{
@@ -60,7 +61,12 @@ const emit = defineEmits<{
 	(e: 'open-settings'): void
 	(e: 'open-jd'): void
 	(e: 'open-letter'): void
+	(e: 'open-preview', doc: 'resume' | 'letter'): void
 }>()
+
+/** Prefilled prompt for stage 2: Mira maps the posting against the resume. */
+const MAP_GAPS_PROMPT =
+	'Map my gaps: go through the job description requirement by requirement and tell me which ones my resume already evidences, which are only wording differences I could mirror, and which are genuine gaps. Do not invent any experience.'
 
 const conversationId = computed(() => props.job.activeConversationId)
 const chatKey = computed(() => agentKey(props.pane, conversationId.value))
@@ -331,6 +337,19 @@ function sendOnEnter(e: KeyboardEvent): void {
 	send()
 }
 
+function fillMapGaps(): void {
+	input.value = MAP_GAPS_PROMPT
+}
+
+function markAnalyzed(): void {
+	markJobAnalyzed(props.job, 'user')
+}
+
+function markReady(): void {
+	markJobReady(props.job)
+	emit('open-preview', 'resume')
+}
+
 function send(): void {
 	const text = input.value
 	if (!text.trim() || chat.sending.value) return
@@ -539,6 +558,14 @@ function saveEdit(id: string): void {
 
 <template>
 	<div class="flex min-h-0 flex-1 flex-col gap-3">
+		<TailoringStepper
+			:job="job"
+			@open-jd="emit('open-jd')"
+			@map-gaps="fillMapGaps"
+			@mark-analyzed="markAnalyzed"
+			@open-preview="(doc) => emit('open-preview', doc)"
+			@mark-ready="markReady"
+		/>
 		<div
 			v-if="job.jdSource"
 			class="no-print rounded-lg border border-default bg-neutral-primary-medium px-3 py-2 text-xs text-body-subtle"
