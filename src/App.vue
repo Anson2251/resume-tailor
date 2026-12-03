@@ -35,7 +35,7 @@ import { hydrateProviderSettings, loadProviderSettings } from './agent/providerS
 import { ACCENTS, normalizePaperSize, templateFont } from './data/options'
 import { buildPreview, migrate } from './data/workspace'
 import {
-	addItem,
+	addBlankItem,
 	clearWorkspace,
 	createJob as createJobInStore,
 	createSection as createSectionInStore,
@@ -440,6 +440,11 @@ function duplicateJob(id: string) {
 
 function updateJob(payload: { id: string; name: string; company: string; role: string }): void {
 	updateJobInStore(payload)
+}
+
+/** UI adapter: ResumeForm emits `{ key }`; the store takes the section key. */
+function addItem({ key }: { key: string }): void {
+	addBlankItem(key)
 }
 
 /** After a JD attach/replace, open the Edit-job dialog so company/role stay with the posting. */

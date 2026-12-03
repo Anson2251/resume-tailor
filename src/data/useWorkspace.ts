@@ -1,8 +1,10 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { getStore } from './store'
-import { SECTION_FACTORY, appendMasterItem, blankCustomItem, isSectionKey, uid } from './resume'
+import { SECTION_FACTORY, appendMasterItem, blankCustomItem, isSectionKey, uid, writeField } from './resume'
 import { blankJob, blankWorkspace, cloneJob, migrate, sampleWorkspace } from './workspace'
-import type { ContentItem, Job, Profile } from './types'
+import { patchNoteInList } from '../agent/tools'
+import type { JobMutations } from '../agent/tools'
+import type { ContentItem, ExperienceItem, Job, MasterResume, MemoryNote, Profile, ProjectItem } from './types'
 
 /**
  * The workspace store (F1): one module-level singleton for reactive workspace
@@ -218,8 +220,14 @@ function viewOrderFor(profile: Profile, key: string): string[] | undefined {
 	return profile.view.custom?.[key]
 }
 
+/** Show a master item on a job's view at the end of its section (idempotent). */
+function showItemOnJob(job: Job, section: 'experience' | 'projects', id: string): void {
+	const view = job.view[section]
+	if (Array.isArray(view) && !view.includes(id)) view.push(id)
+}
+
 /** Add a blank item to a master section and show it on the active profile. */
-export function addItem({ key }: { key: string }): void {
+export function addBlankItem(key: string): void {
 	if (isSectionKey(key)) {
 		const item = SECTION_FACTORY[key]()
 		appendMasterItem(workspace.master, key, item)
@@ -234,6 +242,47 @@ export function addItem({ key }: { key: string }): void {
 	// Show the new item on the active profile, at the end of the section.
 	const custom = (activeProfile.value.view.custom ??= {})
 	;(custom[key] ??= []).push(item.id)
+}
+
+/**
+ * Append a filled experience/project item (Mira's add tools) to the shared
+ * Master and show it on `job`. Returns the new id, or null for other sections.
+ */
+export function addItemWithFields(
+	job: Job,
+	section: 'experience' | 'projects',
+	fields: Record<string, string | boolean>,
+): string | null {
+	const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+	const id = uid()
+	if (section === 'experience') {
+		const item: ExperienceItem = {
+			id,
+			role: text(fields.role),
+			company: text(fields.company),
+			location: text(fields.location),
+			startDate: text(fields.startDate),
+			endDate: text(fields.endDate),
+			current: fields.current === true,
+			bullets: text(fields.bullets),
+		}
+		workspace.master.experience.push(item)
+	} else if (section === 'projects') {
+		const item: ProjectItem = {
+			id,
+			name: text(fields.name),
+			link: text(fields.link),
+			tech: text(fields.tech),
+			startDate: text(fields.startDate),
+			endDate: text(fields.endDate),
+			bullets: text(fields.bullets),
+		}
+		workspace.master.projects.push(item)
+	} else {
+		return null
+	}
+	showItemOnJob(job, section, id)
+	return id
 }
 
 /** Remove an item from the master and from every job's view + overrides. */
@@ -280,6 +329,89 @@ export function removeSectionNow(index: number, id: string, itemIds: Set<string>
 /** Drop every per-job override on the active profile. */
 export function resetOverrides(): void {
 	activeProfile.value.overrides = {}
+}
+
+// --- Agent write surface ----------------------------------------------------
+
+/** Find a master item by id across standard and custom sections. */
+function masterItem(master: MasterResume, id: string): ContentItem | undefined {
+	for (const key of ['experience', 'projects', 'education', 'skills'] as const) {
+		const found = master[key].find((item) => item.id === id)
+		if (found) return found
+	}
+	for (const section of master.customSections || []) {
+		const found = (section.items || []).find((item) => item.id === id)
+		if (found) return found
+	}
+	return undefined
+}
+
+/**
+ * The domain write surface Mira's tools call (F1b). Domain mutations live here
+ * so AgentPanel holds no copy of them; the panel supplies only `confirmHide`,
+ * because that is a UI dialog.
+ */
+export function jobMutations(job: Job, master: MasterResume): Omit<JobMutations, 'confirmHide'> {
+	return {
+		applyOverride: (itemId, patch) => {
+			if (job.kind === 'master') {
+				const item = masterItem(master, itemId)
+				if (!item) return
+				for (const [field, value] of Object.entries(patch)) writeField(item, field, value)
+				return
+			}
+			job.overrides[itemId] = { ...(job.overrides[itemId] || {}), ...patch }
+		},
+		addItem: (section, fields) => addItemWithFields(job, section, fields),
+		setCoverLetter: (text) => {
+			job.letter.body = text
+		},
+		setLetterField: (field, value) => {
+			const letter = job.letter as unknown as Record<string, unknown>
+			if (field in letter) letter[field] = value
+		},
+		setVisibility: (section, ids) => {
+			const view = job.view as unknown as Record<string, unknown>
+			if (section === 'custom') return
+			if (Array.isArray(view[section])) view[section] = ids
+		},
+		setTitle: (title) => {
+			job.title = title
+		},
+		setSummary: (summary) => {
+			job.summary = summary
+		},
+		saveNote: ({ id, title, body }) => {
+			const notes = (master.notes ??= [])
+			const cleanId = typeof id === 'string' ? id.trim() : ''
+			const cleanTitle = title.trim().slice(0, 120)
+			const cleanBody = body.slice(0, 8000)
+			let note: MemoryNote | undefined = cleanId ? notes.find((n) => n.id === cleanId) : undefined
+			note ??= notes.find((n) => (n.title || '').trim() === cleanTitle && cleanTitle !== '')
+			if (note) {
+				note.title = cleanTitle
+				note.body = cleanBody
+				note.updatedAt = Date.now()
+				return note
+			}
+			const fresh = {
+				id: cleanId || `note-${Date.now()}-${Math.floor(Math.random() * 1e9)}`,
+				title: cleanTitle,
+				body: cleanBody,
+				updatedAt: Date.now(),
+			}
+			notes.push(fresh)
+			return fresh
+		},
+		deleteNote: (id) => {
+			const notes = master.notes || []
+			const index = notes.findIndex((n) => n.id === id)
+			if (index === -1) return false
+			notes.splice(index, 1)
+			return true
+		},
+		patchNote: (id, search, replace) => patchNoteInList((master.notes ??= []), id, search, replace),
+	}
 }
 
 // --- Composable ------------------------------------------------------------

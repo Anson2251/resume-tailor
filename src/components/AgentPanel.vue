@@ -33,14 +33,13 @@ import {
 	touchConversation,
 } from '../agent/conversations'
 import { selectSibling } from '../agent/panes'
-import { patchNoteInList } from '../agent/tools'
 import { jdSourceLabel } from '../agent/jd'
+import { jobMutations } from '../data/useWorkspace'
 import { callWindowInputTokens, useAgentChat } from '../agent/useAgentChat'
 import { confirmDialog } from '../data/dialogs'
 import AutoScrollWrapper from './AutoScrollWrapper.vue'
 import StreamMarkdown from './StreamMarkdown.vue'
-import { writeField, uid } from '../data/resume'
-import type { ContentItem, ExperienceItem, Job, MasterResume, ProjectItem } from '../data/types'
+import type { Job, MasterResume } from '../data/types'
 
 const props = defineProps<{
 	job: Job
@@ -132,43 +131,11 @@ const activeProviderName = computed(
 	() => listProviders().find((p) => p.value === settings.provider)?.name ?? settings.provider,
 )
 
-function findMasterItem(id: string): ContentItem | undefined {
-	for (const key of ['experience', 'projects', 'education', 'skills'] as const) {
-		const found = props.master[key].find((item) => item.id === id)
-		if (found) return found
-	}
-	for (const section of props.master.customSections || []) {
-		const found = (section.items || []).find((item) => item.id === id)
-		if (found) return found
-	}
-	return undefined
-}
-
 const chat = useAgentChat(
 	props.job,
 	props.master,
 	{
-		applyOverride: (itemId, patch) => {
-			if (props.job.kind === 'master') {
-				const item = findMasterItem(itemId)
-				if (!item) return
-				for (const [field, value] of Object.entries(patch)) writeField(item, field, value)
-				return
-			}
-			props.job.overrides[itemId] = { ...(props.job.overrides[itemId] || {}), ...patch }
-		},
-		setCoverLetter: (text) => {
-			props.job.letter.body = text
-		},
-		setLetterField: (field, value) => {
-			const letter = props.job.letter as unknown as Record<string, unknown>
-			if (field in letter) letter[field] = value
-		},
-		setVisibility: (section, ids) => {
-			const view = props.job.view as unknown as Record<string, unknown>
-			if (section === 'custom') return
-			if (Array.isArray(view[section])) view[section] = ids
-		},
+		...jobMutations(props.job, props.master),
 		confirmHide: (hidden, total) =>
 			confirmDialog({
 				title: `Hide ${hidden} of ${total} items?`,
@@ -176,76 +143,6 @@ const chat = useAgentChat(
 				confirmLabel: 'Hide them',
 				danger: true,
 			}),
-		setTitle: (title) => {
-			props.job.title = title
-		},
-		setSummary: (summary) => {
-			props.job.summary = summary
-		},
-		addItem: (section, fields) => {
-			const text = (value: unknown): string => (typeof value === 'string' ? value : '')
-			const id = uid()
-			if (section === 'experience') {
-				const item: ExperienceItem = {
-					id,
-					role: text(fields.role),
-					company: text(fields.company),
-					location: text(fields.location),
-					startDate: text(fields.startDate),
-					endDate: text(fields.endDate),
-					current: fields.current === true,
-					bullets: text(fields.bullets),
-				}
-				props.master.experience.push(item)
-			} else if (section === 'projects') {
-				const item: ProjectItem = {
-					id,
-					name: text(fields.name),
-					link: text(fields.link),
-					tech: text(fields.tech),
-					startDate: text(fields.startDate),
-					endDate: text(fields.endDate),
-					bullets: text(fields.bullets),
-				}
-				props.master.projects.push(item)
-			} else {
-				return null
-			}
-			// Show the new item on the active job, at the end of the section (App addItem parity).
-			const view = props.job.view[section]
-			if (Array.isArray(view) && !view.includes(id)) view.push(id)
-			return id
-		},
-		saveNote: ({ id, title, body }) => {
-			const notes = (props.master.notes ??= [])
-			const cleanId = typeof id === 'string' ? id.trim() : ''
-			const cleanTitle = title.trim().slice(0, 120)
-			const cleanBody = body.slice(0, 8000)
-			let note = cleanId ? notes.find((n) => n.id === cleanId) : undefined
-			note ??= notes.find((n) => (n.title || '').trim() === cleanTitle && cleanTitle !== '')
-			if (note) {
-				note.title = cleanTitle
-				note.body = cleanBody
-				note.updatedAt = Date.now()
-				return note
-			}
-			const fresh = {
-				id: cleanId || `note-${Date.now()}-${Math.floor(Math.random() * 1e9)}`,
-				title: cleanTitle,
-				body: cleanBody,
-				updatedAt: Date.now(),
-			}
-			notes.push(fresh)
-			return fresh
-		},
-		deleteNote: (id) => {
-			const notes = props.master.notes || []
-			const index = notes.findIndex((n) => n.id === id)
-			if (index === -1) return false
-			notes.splice(index, 1)
-			return true
-		},
-		patchNote: (id, search, replace) => patchNoteInList((props.master.notes ??= []), id, search, replace),
 	},
 	activeModel.value,
 	{

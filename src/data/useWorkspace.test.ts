@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __setStoreForTests } from './store'
 import type { Store } from './store/types'
 import {
-	addItem,
+	addBlankItem,
+	addItemWithFields,
 	clearWorkspace,
 	createJob,
 	createSection,
 	duplicateJob,
 	findItemList,
+	jobMutations,
 	loadSampleWorkspace,
 	markWorkspaceLoaded,
 	onUndoExpired,
@@ -142,7 +144,7 @@ describe('workspace store', () => {
 
 	it('adds and removes master items on the active job', () => {
 		const before = (findItemList('experience') ?? []).length
-		addItem({ key: 'experience' })
+		addBlankItem('experience')
 		const list = findItemList('experience') ?? []
 		expect(list.length).toBe(before + 1)
 		const added = list[list.length - 1]
@@ -208,5 +210,90 @@ describe('workspace store', () => {
 		schedulePersist()
 		await vi.advanceTimersByTimeAsync(300)
 		expect(docs.has('workspace')).toBe(true)
+	})
+})
+
+describe('agent write surface', () => {
+	beforeEach(() => {
+		const fake = fakeStore()
+		__setStoreForTests(fake.store)
+		clearWorkspace()
+	})
+
+	it('appends a filled experience item to Master and shows it on the job', () => {
+		const job = createJob({ company: 'Acme', role: 'Engineer' })
+		const before = workspace.master.experience.length
+		const id = addItemWithFields(job, 'experience', {
+			role: 'Intern',
+			company: 'Acme',
+			current: true,
+			bullets: '- shipped a thing',
+		})
+		expect(id).toBeTruthy()
+		expect(workspace.master.experience).toHaveLength(before + 1)
+		const item = workspace.master.experience.find((i) => i.id === id)
+		expect(item?.role).toBe('Intern')
+		expect(item?.current).toBe(true)
+		expect(job.view.experience).toContain(id)
+		expect(addItemWithFields(job, 'projects', {})).toBeTruthy()
+	})
+
+	it('writes overrides on a job and shared fields on Master', () => {
+		const masterJob = workspace.jobs[0]
+		const id = addItemWithFields(masterJob, 'experience', { role: 'Original' })!
+		const masterItem = workspace.master.experience.find((i) => i.id === id)!
+		jobMutations(masterJob, workspace.master).applyOverride(id, { role: 'Shared rewrite' })
+		expect(masterItem.role).toBe('Shared rewrite')
+
+		const job = createJob({ company: 'Acme', role: 'Engineer' })
+		jobMutations(job, workspace.master).applyOverride(id, { role: 'Tailored' })
+		expect(job.overrides[id].role).toBe('Tailored')
+	})
+
+	it('updates letter fields, title, summary and visibility', () => {
+		const job = createJob({ company: 'Acme', role: 'Engineer' })
+		const m = jobMutations(job, workspace.master)
+		m.setCoverLetter('Dear team,')
+		m.setLetterField('jobTitle', 'Engineer')
+		m.setLetterField('nope', 'ignored')
+		m.setTitle('Tailored title')
+		m.setSummary('Tailored summary')
+		m.setVisibility('projects', ['p1'])
+		m.setVisibility('custom', ['ignored'])
+		expect(job.letter.body).toBe('Dear team,')
+		expect(job.letter.jobTitle).toBe('Engineer')
+		expect('nope' in job.letter).toBe(false)
+		expect(job.title).toBe('Tailored title')
+		expect(job.summary).toBe('Tailored summary')
+		expect(job.view.projects).toEqual(['p1'])
+	})
+
+	it('creates, updates, dedupes, deletes and patches notes', () => {
+		const job = createJob({ company: 'Acme', role: 'Engineer' })
+		const m = jobMutations(job, workspace.master)
+		const first = m.saveNote({ title: 'Story bank', body: 'Led the migration.' })!
+		expect(workspace.master.notes?.at(-1)?.id).toBe(first.id)
+
+		const updated = m.saveNote({ id: first.id, title: 'Story bank', body: 'Led the migration twice.' })!
+		expect(updated.body).toBe('Led the migration twice.')
+
+		const dupe = m.saveNote({ title: 'Story bank', body: 'Same title updates in place.' })!
+		expect(dupe.id).toBe(first.id)
+		expect(workspace.master.notes).toHaveLength(1)
+
+		const patched = m.patchNote(first.id, 'in place', 'verbatim')
+		expect(patched.ok).toBe(true)
+		expect(workspace.master.notes?.[0].body).toBe('Same title updates verbatim.')
+
+		expect(m.deleteNote(first.id)).toBe(true)
+		expect(m.deleteNote(first.id)).toBe(false)
+	})
+
+	it('exposes addItem through the mutation surface', () => {
+		const job = createJob({ company: 'Acme', role: 'Engineer' })
+		const id = jobMutations(job, workspace.master).addItem('experience', { role: 'Via Mira' })
+		expect(id).toBeTruthy()
+		expect(workspace.master.experience.some((i) => i.id === id)).toBe(true)
+		expect(job.view.experience).toContain(id)
 	})
 })
