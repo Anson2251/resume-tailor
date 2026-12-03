@@ -109,3 +109,122 @@ describe('v2 profiles -> v3 jobs', () => {
 		expect(ws.jobs[0].jdSource).toBe(null)
 	})
 })
+
+function rawJob(overrides: Record<string, unknown> = {}) {
+	return {
+		id: 'j1',
+		name: 'Acme',
+		master: false,
+		kind: 'job',
+		title: '',
+		summary: '',
+		template: 'modern',
+		accent: '#4f46e5',
+		columns: 1,
+		density: 1,
+		font: null,
+		jobTitleTarget: '',
+		jobDescription: 'Pasted posting body.',
+		jobUrl: '',
+		sections: [],
+		view: { experience: [], projects: [], education: [], skills: [], custom: {} },
+		overrides: {},
+		conversations: [],
+		activeConversationId: null,
+		...overrides,
+	}
+}
+
+function rawWorkspace(job: Record<string, unknown>) {
+	return {
+		version: 3,
+		master: { contact: {}, experience: [], projects: [], education: [], skills: [], customSections: [] },
+		jobs: [job],
+		activeJobId: 'j1',
+	}
+}
+
+type JdSourceShape = {
+	sourceKind: string
+	filename: string
+	pageCount: number
+	extractedAt: string
+	pdfRefId: string
+}
+
+describe('v3 jdSource normalization', () => {
+	it('reads a legacy jdSource without sourceKind as pdf', () => {
+		const ws = migrate(
+			rawWorkspace(
+				rawJob({
+					jdSource: {
+						filename: 'legacy.pdf',
+						pageCount: 2,
+						extractedAt: '2026-01-01T00:00:00.000Z',
+						pdfRefId: 'j1.pdf',
+					},
+				}),
+			),
+		) as unknown as { jobs: { jdSource: JdSourceShape | null }[] }
+		expect(ws.jobs[0].jdSource).toEqual({
+			sourceKind: 'pdf',
+			filename: 'legacy.pdf',
+			pageCount: 2,
+			extractedAt: '2026-01-01T00:00:00.000Z',
+			pdfRefId: 'j1.pdf',
+		})
+	})
+
+	it('keeps a pasted entry although its pdfRefId is empty', () => {
+		const ws = migrate(
+			rawWorkspace(
+				rawJob({
+					jdSource: {
+						sourceKind: 'pasted',
+						filename: '(pasted text)',
+						pageCount: 0,
+						extractedAt: '2026-02-02T00:00:00.000Z',
+						pdfRefId: '',
+					},
+				}),
+			),
+		) as unknown as { jobs: { jdSource: JdSourceShape | null }[] }
+		expect(ws.jobs[0].jdSource).toEqual({
+			sourceKind: 'pasted',
+			filename: '(pasted text)',
+			pageCount: 0,
+			extractedAt: '2026-02-02T00:00:00.000Z',
+			pdfRefId: '',
+		})
+	})
+
+	it('keeps master jdSource null even when the save carries one', () => {
+		const ws = migrate(
+			rawWorkspace(
+				rawJob({
+					kind: 'master',
+					master: true,
+					jdSource: {
+						sourceKind: 'pasted',
+						filename: '(pasted text)',
+						pageCount: 0,
+						extractedAt: '2026-02-02T00:00:00.000Z',
+						pdfRefId: '',
+					},
+				}),
+			),
+		) as unknown as { jobs: { jdSource: JdSourceShape | null }[] }
+		expect(ws.jobs[0].jdSource).toBe(null)
+	})
+
+	it('drops a junk jdSource with no pdfRefId and no filename', () => {
+		const ws = migrate(
+			rawWorkspace(
+				rawJob({
+					jdSource: { pageCount: 4, extractedAt: '2026-03-03T00:00:00.000Z' },
+				}),
+			),
+		) as unknown as { jobs: { jdSource: JdSourceShape | null }[] }
+		expect(ws.jobs[0].jdSource).toBe(null)
+	})
+})
