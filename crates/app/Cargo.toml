@@ -1,0 +1,21 @@
+[package]
+name = "resume-tailor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "resume-tailor"
+path = "src/main.rs"
+
+[dependencies]
+resume-tailor-core = { path = "../core" }
+resume-tailor-store = { path = "../store" }
+resume-tailor-render = { path = "../render" }
+resume-tailor-mcp = { path = "../mcp" }
+gpui-kit.workspace = true
+image.workspace = true
+tokio.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

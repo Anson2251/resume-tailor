@@ -1,0 +1,1368 @@
+use crate::icons::{fluent_icon, FluentIcon};
+use crate::menu::{
+    CloseWindow, ImportArchive, Minimize, NewJob, NewPulse, OpenMaster, OpenWorkspace, ShowNotes,
+    ShowPulses, ShowTemplates, ToggleFullScreen,
+};
+use crate::panels::dialogs::{open_new_cycle_dialog, open_new_job_dialog};
+use crate::panels::{
+    CoverLetterPanel, CyclesPanel, DocumentEditorPanel, ExplorerAction, ExplorerPanel,
+    HistoryPanel, JdPanel, NotesPanel, PdfPreviewPanel, PreviewTarget, TemplatesPanel,
+};
+use crate::state::{McpFocusTarget, SharedAppState};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::dock::{
+    BasePanelView, DockArea, DockLayout, DockPlacement, DockSkin, PanelHandle, PanelId, PanelStyle,
+};
+use gpui_kit::component::list::ListItem;
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::{ActiveTheme, Sizable};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+use resume_tailor_core::Scope;
+use resume_tailor_mcp::{ActivityEvent, HttpMcpServer, IpcServer};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WorkbenchTab {
+    Pulse(String),
+    Cycles,
+    Notes,
+    Templates,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum TabKey {
+    Editor(Scope),
+    Preview(PreviewTarget),
+    Letter { pulse: String, handle: String },
+    Jd { pulse: String, handle: String },
+    History { pulse: String, handle: String },
+}
+
+/// Root VS Code / IDE-style workbench window hosting the leftmost tab rail
+/// (one tab per Cycle/Pulse + Cycles CRUD + Notes + Templates), the `DockArea` workbench,
+/// full-window Cycles/Notes/Templates views, and embedded `IpcServer`.
+pub struct WorkbenchView {
+    focus_handle: FocusHandle,
+    state: SharedAppState,
+    active_tab: WorkbenchTab,
+    dock_area: Entity<DockArea>,
+    open_tabs: HashMap<TabKey, PanelId>,
+    editor_entities: HashMap<Scope, WeakEntity<DocumentEditorPanel>>,
+    explorer: Entity<ExplorerPanel>,
+    cycles_panel: Entity<CyclesPanel>,
+    notes_panel: Entity<NotesPanel>,
+    templates_panel: Entity<TemplatesPanel>,
+    _dock_skin: Rc<DockSkin>,
+    _ipc_server: Option<IpcServer>,
+    socket_display: String,
+    _http_server: Option<HttpMcpServer>,
+    http_display: Option<String>,
+    workspace_display: String,
+    last_seen_version: u64,
+    last_seen_mcp_seq: u64,
+    last_mcp_active: bool,
+    follow_llm: bool,
+    last_followed_seq: u64,
+}
+
+impl WorkbenchView {
+    pub fn new(
+        state: SharedAppState,
+        workspace_dir: PathBuf,
+        ipc_server: Option<IpcServer>,
+        socket_display: String,
+        http_server: Option<HttpMcpServer>,
+        http_display: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (dock_area, dock_skin) = DockSkin::dock_area("resume-tailor-dock", Some(1), window, cx);
+        dock_skin.set_panel_style(PanelStyle::TabBar, cx);
+        dock_skin.set_close_button_visible(true, cx);
+
+        let initial_pulse = {
+            let guard = state.lock().unwrap();
+            guard.workspace.pulses.keys().next().cloned()
+        };
+
+        let weak_self_explorer = cx.entity().downgrade();
+        let explorer = cx.new(|cx| {
+            ExplorerPanel::new(
+                state.clone(),
+                initial_pulse.clone(),
+                move |action, window, cx| {
+                    let _ = weak_self_explorer.update(cx, |this, cx| {
+                        this.handle_explorer_action(action, window, cx);
+                    });
+                },
+                window,
+                cx,
+            )
+        });
+
+        let weak_self_cycles = cx.entity().downgrade();
+        let cycles_panel = cx.new(|cx| {
+            CyclesPanel::new(
+                state.clone(),
+                move |action, window, cx| {
+                    let _ = weak_self_cycles.update(cx, |this, cx| {
+                        this.handle_explorer_action(action, window, cx);
+                    });
+                },
+                window,
+                cx,
+            )
+        });
+
+        let notes_panel = cx.new(|cx| NotesPanel::new(state.clone(), window, cx));
+        let templates_panel = cx.new(|cx| TemplatesPanel::new(state.clone(), window, cx));
+
+        // Initial bi-panel workbench layout:
+        // Left dock = Jobs (Master Resume + jobs in active cycle)
+        // Center = Horizontal split [ Editor tabs (Master + first job) | Live Typst PDF Preview ]
+        let initial_job_scope = {
+            let guard = state.lock().unwrap();
+            guard
+                .workspace
+                .jobs
+                .keys()
+                .next()
+                .map(|(p, h)| Scope::Job {
+                    pulse: p.clone(),
+                    handle: h.clone(),
+                })
+                .unwrap_or(Scope::Master)
+        };
+
+        let left_layout =
+            DockLayout::tabs().panel_view(Arc::new(PanelHandle::new(explorer.clone())), cx);
+
+        let mut open_tabs = HashMap::new();
+        let master_ed =
+            cx.new(|cx| DocumentEditorPanel::new(state.clone(), Scope::Master, window, cx));
+        open_tabs.insert(
+            TabKey::Editor(Scope::Master),
+            PanelId::from(master_ed.entity_id()),
+        );
+
+        let mut editor_entities: HashMap<Scope, WeakEntity<DocumentEditorPanel>> = HashMap::new();
+        editor_entities.insert(Scope::Master, master_ed.downgrade());
+
+        let mut left_tabs = DockLayout::tabs().panel_view(Arc::new(PanelHandle::new(master_ed)), cx);
+        if initial_job_scope != Scope::Master {
+            let job_ed = cx.new(|cx| {
+                DocumentEditorPanel::new(state.clone(), initial_job_scope.clone(), window, cx)
+            });
+            open_tabs.insert(
+                TabKey::Editor(initial_job_scope.clone()),
+                PanelId::from(job_ed.entity_id()),
+            );
+            editor_entities.insert(initial_job_scope.clone(), job_ed.downgrade());
+            left_tabs = left_tabs.panel_view(Arc::new(PanelHandle::new(job_ed)), cx);
+        }
+
+        let initial_preview_target = PreviewTarget::Resume(initial_job_scope.clone());
+        let preview = cx.new(|cx| {
+            PdfPreviewPanel::new(
+                state.clone(),
+                initial_preview_target.clone(),
+                window,
+                cx,
+            )
+        });
+        open_tabs.insert(
+            TabKey::Preview(initial_preview_target),
+            PanelId::from(preview.entity_id()),
+        );
+        let right_tabs = DockLayout::tabs().panel_view(Arc::new(PanelHandle::new(preview)), cx);
+        let center_layout = DockLayout::h_split()
+            .child(left_tabs, None)
+            .child(right_tabs, None);
+
+        dock_area.update(cx, |area, cx| {
+            area.set_dock(DockPlacement::Left, left_layout, window, cx);
+            area.set_dock_size(DockPlacement::Left, px(260.0), window, cx);
+            area.set_center(center_layout, window, cx);
+        });
+
+        // Lightweight background poll so external `resume-tailor mcp` tool calls refresh GPUI live.
+        let state_poll = state.clone();
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(250))
+                .await;
+            let (ver, mcp_seq, mcp_active) = {
+                let guard = state_poll.lock().unwrap();
+                let seq = guard.mcp_status.as_ref().map_or(0, |s| s.seq);
+                let active = guard.mcp_status.as_ref().is_some_and(|s| s.is_active());
+                (guard.version, seq, active)
+            };
+            let alive = this.update(cx, |view, cx| {
+                if view.last_seen_version != ver
+                    || view.last_seen_mcp_seq != mcp_seq
+                    || view.last_mcp_active != mcp_active
+                {
+                    view.last_seen_version = ver;
+                    view.last_seen_mcp_seq = mcp_seq;
+                    view.last_mcp_active = mcp_active;
+                    cx.notify();
+                }
+            });
+            if alive.is_err() {
+                break;
+            }
+        })
+        .detach();
+
+        let active_tab = initial_pulse
+            .map(WorkbenchTab::Pulse)
+            .unwrap_or(WorkbenchTab::Notes);
+
+        Self {
+            focus_handle: cx.focus_handle(),
+            state,
+            active_tab,
+            dock_area,
+            open_tabs,
+            editor_entities,
+            explorer,
+            cycles_panel,
+            notes_panel,
+            templates_panel,
+            _dock_skin: dock_skin,
+            _ipc_server: ipc_server,
+            socket_display,
+            _http_server: http_server,
+            http_display,
+            workspace_display: workspace_dir.display().to_string(),
+            last_seen_version: 1,
+            last_seen_mcp_seq: 0,
+            last_mcp_active: false,
+            follow_llm: false,
+            last_followed_seq: 0,
+        }
+    }
+
+    fn select_pulse(&mut self, pulse: String, cx: &mut Context<Self>) {
+        self.active_tab = WorkbenchTab::Pulse(pulse.clone());
+        let explorer = self.explorer.clone();
+        cx.defer(move |cx| {
+            explorer.update(cx, |exp, cx| {
+                exp.set_active_pulse(Some(pulse), cx);
+            });
+        });
+        cx.notify();
+    }
+
+    fn trigger_open_workspace(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Select Resume Tailor workspace folder".into()),
+        });
+        let state = self.state.clone();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(dir) = paths.into_iter().next() else {
+                return;
+            };
+            let dir_display = dir.display().to_string();
+            let store = resume_tailor_store::WorkspaceStore::new(dir);
+            let loaded = cx
+                .background_executor()
+                .spawn(async move { store.init().map(|(_, ws)| (store, ws)) })
+                .await;
+
+            let _ = this.update(cx, |view, cx| {
+                match loaded {
+                    Ok((store, ws)) => {
+                        let first_pulse = ws.pulses.keys().next().cloned();
+                        {
+                            let mut guard = state.lock().unwrap();
+                            guard.store = store;
+                            guard.workspace = ws;
+                            guard.version += 1;
+                            guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                                tool: "open_workspace".into(),
+                                summary: format!("Opened workspace: {dir_display}"),
+                                ok: true,
+                                arguments: None,
+                                error: None,
+                            });
+                        }
+                        view.workspace_display = dir_display;
+                        if let Some(p) = first_pulse {
+                            view.select_pulse(p, cx);
+                        } else {
+                            view.active_tab = WorkbenchTab::Cycles;
+                        }
+                    }
+                    Err(e) => {
+                        let mut guard = state.lock().unwrap();
+                        guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                            tool: "open_workspace".into(),
+                            summary: "Open workspace".into(),
+                            ok: false,
+                            arguments: None,
+                            error: Some(e.to_string()),
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn trigger_import_archive(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import Resume Tailor archive (.zip or .json)".into()),
+        });
+        let state = self.state.clone();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+
+            let store = {
+                let guard = state.lock().unwrap();
+                guard.store.clone()
+            };
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    resume_tailor_store::import_legacy_archive_into_store(&path, &store, "Imported")
+                })
+                .await;
+
+            let _ = this.update(cx, |view, cx| {
+                match res {
+                    Ok((ws, report)) => {
+                        let summary = format!(
+                            "Imported {} jobs, {} notes, {} PDFs into {}",
+                            report.job_count,
+                            report.note_count,
+                            report.attachment_count,
+                            report.pulse_name
+                        );
+                        {
+                            let mut guard = view.state.lock().unwrap();
+                            guard.workspace = ws;
+                            guard.version += 1;
+                            guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                                tool: "import".into(),
+                                summary,
+                                ok: true,
+                                arguments: None,
+                                error: None,
+                            });
+                        }
+                        view.select_pulse(report.pulse_name, cx);
+                    }
+                    Err(e) => {
+                        let mut guard = view.state.lock().unwrap();
+                        guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                            tool: "import".into(),
+                            summary: "Import archive".into(),
+                            ok: false,
+                            arguments: None,
+                            error: Some(e.to_string()),
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_or_focus_tab(
+        &mut self,
+        key: TabKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(&mut Window, &mut Context<Self>) -> (PanelId, Arc<dyn BasePanelView>),
+    ) {
+        if let Some(&panel_id) = self.open_tabs.get(&key) {
+            if let Some(existing) = self.dock_area.read(cx).panel(panel_id).cloned() {
+                self.dock_area.update(cx, |area, cx| {
+                    area.select_panel(panel_id, window, cx);
+                });
+                existing.focus_handle(cx).focus(window, cx);
+                cx.notify();
+                return;
+            }
+            self.open_tabs.remove(&key);
+        }
+
+        let (panel_id, handle) = build(window, cx);
+        self.open_tabs.insert(key, panel_id);
+        self.dock_area.update(cx, |area, cx| {
+            area.add_panel_view(handle, DockPlacement::Center, None, window, cx);
+        });
+        cx.notify();
+    }
+
+    fn handle_explorer_action(
+        &mut self,
+        action: ExplorerAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let st = self.state.clone();
+        match action {
+            ExplorerAction::OpenEditor(scope) => {
+                if let Scope::Job { ref pulse, .. } = scope {
+                    self.select_pulse(pulse.clone(), cx);
+                }
+                let mut created_weak: Option<WeakEntity<DocumentEditorPanel>> = None;
+                let scope_for_map = scope.clone();
+                self.open_or_focus_tab(TabKey::Editor(scope.clone()), window, cx, |window, cx| {
+                    let panel = cx.new(|cx| DocumentEditorPanel::new(st, scope, window, cx));
+                    created_weak = Some(panel.downgrade());
+                    (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
+                });
+                if let Some(weak) = created_weak {
+                    self.editor_entities.insert(scope_for_map, weak);
+                }
+            }
+            ExplorerAction::OpenPreview(target) => {
+                self.open_or_focus_tab(TabKey::Preview(target.clone()), window, cx, |window, cx| {
+                    let panel = cx.new(|cx| PdfPreviewPanel::new(st, target, window, cx));
+                    (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
+                });
+            }
+            ExplorerAction::OpenLetter {
+                pulse,
+                handle: job_handle,
+            } => {
+                self.select_pulse(pulse.clone(), cx);
+                let key = TabKey::Letter {
+                    pulse: pulse.clone(),
+                    handle: job_handle.clone(),
+                };
+                self.open_or_focus_tab(key, window, cx, |window, cx| {
+                    let panel = cx.new(|cx| CoverLetterPanel::new(st, pulse, job_handle, window, cx));
+                    (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
+                });
+            }
+            ExplorerAction::OpenJd {
+                pulse,
+                handle: job_handle,
+            } => {
+                self.select_pulse(pulse.clone(), cx);
+                let key = TabKey::Jd {
+                    pulse: pulse.clone(),
+                    handle: job_handle.clone(),
+                };
+                self.open_or_focus_tab(key, window, cx, |window, cx| {
+                    let panel = cx.new(|cx| JdPanel::new(st, pulse, job_handle, window, cx));
+                    (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
+                });
+            }
+            ExplorerAction::OpenHistory {
+                pulse,
+                handle: job_handle,
+            } => {
+                self.select_pulse(pulse.clone(), cx);
+                let key = TabKey::History {
+                    pulse: pulse.clone(),
+                    handle: job_handle.clone(),
+                };
+                self.open_or_focus_tab(key, window, cx, |_, cx| {
+                    let weak_self = cx.entity().downgrade();
+                    let panel = cx.new(|cx| {
+                        HistoryPanel::new(
+                            st,
+                            pulse,
+                            job_handle,
+                            move |target, window, cx| {
+                                let _ = weak_self.update(cx, |this, cx| {
+                                    this.handle_explorer_action(
+                                        ExplorerAction::OpenPreview(target),
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            },
+                            cx,
+                        )
+                    });
+                    (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
+                });
+            }
+        }
+    }
+
+    fn jump_to_mcp_target(
+        &mut self,
+        target: McpFocusTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            McpFocusTarget::Master {
+                item_id,
+                section_id,
+                ..
+            } => {
+                // Ensure the workbench dock is visible if currently on Notes/Templates/Cycles.
+                if !matches!(self.active_tab, WorkbenchTab::Pulse(_)) {
+                    let first_pulse = self
+                        .state
+                        .lock()
+                        .unwrap()
+                        .workspace
+                        .pulses
+                        .keys()
+                        .next()
+                        .cloned();
+                    if let Some(p) = first_pulse {
+                        self.select_pulse(p, cx);
+                    }
+                }
+                self.handle_explorer_action(
+                    ExplorerAction::OpenEditor(Scope::Master),
+                    window,
+                    cx,
+                );
+                if let Some(weak) = self.editor_entities.get(&Scope::Master) {
+                    if let Some(ed) = weak.upgrade() {
+                        ed.update(cx, |panel, cx| {
+                            panel.reveal_target(item_id.as_deref(), section_id.as_deref(), cx);
+                        });
+                    }
+                }
+            }
+            McpFocusTarget::JobResume {
+                pulse,
+                handle,
+                item_id,
+                section_id,
+                ..
+            } => {
+                let scope = Scope::Job { pulse, handle };
+                self.handle_explorer_action(
+                    ExplorerAction::OpenEditor(scope.clone()),
+                    window,
+                    cx,
+                );
+                if let Some(weak) = self.editor_entities.get(&scope) {
+                    if let Some(ed) = weak.upgrade() {
+                        ed.update(cx, |panel, cx| {
+                            panel.reveal_target(item_id.as_deref(), section_id.as_deref(), cx);
+                        });
+                    }
+                }
+            }
+            McpFocusTarget::JobLetter { pulse, handle } => {
+                self.handle_explorer_action(
+                    ExplorerAction::OpenLetter { pulse, handle },
+                    window,
+                    cx,
+                );
+            }
+            McpFocusTarget::JobJd { pulse, handle } => {
+                self.handle_explorer_action(ExplorerAction::OpenJd { pulse, handle }, window, cx);
+            }
+            McpFocusTarget::Notes => {
+                self.active_tab = WorkbenchTab::Notes;
+                cx.notify();
+            }
+            McpFocusTarget::Templates => {
+                self.active_tab = WorkbenchTab::Templates;
+                cx.notify();
+            }
+            McpFocusTarget::Pulse { pulse } => {
+                self.select_pulse(pulse, cx);
+            }
+        }
+    }
+}
+
+impl Render for WorkbenchView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let (pulses, recent_activity, mcp_status) = {
+            let guard = self.state.lock().unwrap();
+            let pulses: Vec<String> = guard.workspace.pulses.keys().cloned().collect();
+            let recent: Vec<ActivityEvent> = guard
+                .activity_log
+                .iter()
+                .rev()
+                .take(6)
+                .cloned()
+                .collect();
+            let status = guard.mcp_status.clone();
+            (pulses, recent, status)
+        };
+
+        // When Follow mode is enabled, automatically track the LLM's latest focus target.
+        if self.follow_llm {
+            if let Some(status) = &mcp_status {
+                if status.seq != self.last_followed_seq {
+                    self.last_followed_seq = status.seq;
+                    if let Some(target) = status.target.clone() {
+                        let weak_self = cx.entity().downgrade();
+                        window.defer(cx, move |window, cx| {
+                            let _ = weak_self.update(cx, |view, cx| {
+                                view.jump_to_mcp_target(target, window, cx);
+                            });
+                        });
+                    }
+                }
+            }
+        }
+
+        // Scrollable top section: one tab per Cycle/Pulse + "+ Cycle" button
+        let mut cycles_col = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .py_2()
+            .gap_1();
+
+        for (idx, pulse_name) in pulses.iter().enumerate() {
+            let active = matches!(&self.active_tab, WorkbenchTab::Pulse(p) if p == pulse_name);
+            let icon_color = if active {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            };
+            let pulse_click = pulse_name.clone();
+            cycles_col = cycles_col.child(
+                div()
+                    .id(ElementId::Name(format!("nav-pulse-{idx}").into()))
+                    .w(px(64.0))
+                    .px_1()
+                    .py_2()
+                    .rounded_sm()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .cursor_pointer()
+                    .when(active, |d| {
+                        d.bg(theme.list_active)
+                            .border_l_2()
+                            .border_color(theme.primary)
+                            .text_color(theme.foreground)
+                    })
+                    .when(!active, |d| d.text_color(theme.muted_foreground))
+                    .child(fluent_icon(FluentIcon::Document, icon_color))
+                    .child(
+                        div()
+                            .w_full()
+                            .text_xs()
+                            .text_center()
+                            .truncate()
+                            .child(pulse_name.clone()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_pulse(pulse_click.clone(), cx);
+                    })),
+            );
+        }
+
+        cycles_col = cycles_col.child(
+            div()
+                .id("nav-add-cycle")
+                .w(px(64.0))
+                .py_1p5()
+                .rounded_sm()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_0p5()
+                .cursor_pointer()
+                .text_color(theme.muted_foreground)
+                .child(fluent_icon(FluentIcon::Add, theme.muted_foreground))
+                .child(div().text_xs().child("Pulse"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let weak_self = cx.entity().downgrade();
+                    open_new_cycle_dialog(this.state.clone(), window, cx, move |name, _, cx| {
+                        let _ = weak_self.update(cx, |view, cx| {
+                            view.select_pulse(name, cx);
+                        });
+                    });
+                })),
+        );
+
+        // Fixed bottom section outside the scroll area: Cycles / Notes / Templates
+        let mut bottom_tabs = div()
+            .w_full()
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .py_2()
+            .gap_1()
+            .border_t_1()
+            .border_color(theme.border);
+
+        let shared_tabs = [
+            (WorkbenchTab::Cycles, "Pulses", FluentIcon::List),
+            (WorkbenchTab::Notes, "Notes", FluentIcon::Edit),
+            (WorkbenchTab::Templates, "Templates", FluentIcon::Shapes),
+        ];
+        for (tab, label, icon) in shared_tabs {
+            let active = self.active_tab == tab;
+            let icon_color = if active {
+                theme.foreground
+            } else {
+                theme.muted_foreground
+            };
+            bottom_tabs = bottom_tabs.child(
+                div()
+                    .id(ElementId::Name(format!("nav-tab-{label}").into()))
+                    .w(px(64.0))
+                    .py_2()
+                    .rounded_sm()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .cursor_pointer()
+                    .when(active, |d| {
+                        d.bg(theme.list_active)
+                            .border_l_2()
+                            .border_color(theme.primary)
+                            .text_color(theme.foreground)
+                    })
+                    .when(!active, |d| d.text_color(theme.muted_foreground))
+                    .child(fluent_icon(icon, icon_color))
+                    .child(div().text_xs().child(label))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.active_tab = tab.clone();
+                        cx.notify();
+                    })),
+            );
+        }
+
+        let nav_rail = div()
+            .w(px(72.0))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(theme.tab_bar)
+            .border_r_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .id("nav-rail-cycles-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(cycles_col)
+                    .overflow_y_scrollbar(),
+            )
+            .child(bottom_tabs);
+
+        let main_content: AnyElement = match self.active_tab {
+            WorkbenchTab::Pulse(_) => self.dock_area.clone().into_any_element(),
+            WorkbenchTab::Cycles => self.cycles_panel.clone().into_any_element(),
+            WorkbenchTab::Notes => self.notes_panel.clone().into_any_element(),
+            WorkbenchTab::Templates => self.templates_panel.clone().into_any_element(),
+        };
+
+        div()
+            .id("workbench-root")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &NewPulse, window, cx| {
+                let weak_self = cx.entity().downgrade();
+                open_new_cycle_dialog(this.state.clone(), window, cx, move |name, _, cx| {
+                    let _ = weak_self.update(cx, |view, cx| {
+                        view.select_pulse(name, cx);
+                    });
+                });
+            }))
+            .on_action(cx.listener(|this, _: &NewJob, window, cx| {
+                let target_pulse = match &this.active_tab {
+                    WorkbenchTab::Pulse(p) => Some(p.clone()),
+                    _ => this.state.lock().unwrap().workspace.pulses.keys().next().cloned(),
+                };
+                if let Some(pulse) = target_pulse {
+                    let weak_self = cx.entity().downgrade();
+                    open_new_job_dialog(
+                        this.state.clone(),
+                        pulse,
+                        window,
+                        cx,
+                        move |pulse, handle, window, cx| {
+                            let _ = weak_self.update(cx, |view, cx| {
+                                view.handle_explorer_action(
+                                    ExplorerAction::OpenEditor(Scope::Job { pulse, handle }),
+                                    window,
+                                    cx,
+                                );
+                            });
+                        },
+                    );
+                } else {
+                    let weak_self = cx.entity().downgrade();
+                    open_new_cycle_dialog(this.state.clone(), window, cx, move |name, _, cx| {
+                        let _ = weak_self.update(cx, |view, cx| {
+                            view.select_pulse(name, cx);
+                        });
+                    });
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenWorkspace, _, cx| {
+                this.trigger_open_workspace(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ImportArchive, _, cx| {
+                this.trigger_import_archive(cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenMaster, window, cx| {
+                let pulse = this.state.lock().unwrap().workspace.pulses.keys().next().cloned();
+                if let Some(p) = pulse {
+                    this.select_pulse(p, cx);
+                }
+                this.handle_explorer_action(ExplorerAction::OpenEditor(Scope::Master), window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowPulses, _, cx| {
+                this.active_tab = WorkbenchTab::Cycles;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ShowNotes, _, cx| {
+                this.active_tab = WorkbenchTab::Notes;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ShowTemplates, _, cx| {
+                this.active_tab = WorkbenchTab::Templates;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|_, _: &CloseWindow, window, _| {
+                window.remove_window();
+            }))
+            .on_action(cx.listener(|_, _: &Minimize, window, _| {
+                window.minimize_window();
+            }))
+            .on_action(cx.listener(|_, _: &ToggleFullScreen, window, _| {
+                window.toggle_fullscreen();
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(
+                div()
+                    .flex_1()
+                    .w_full()
+                    .min_h_0()
+                    .flex()
+                    .child(nav_rail)
+                    .child(div().flex_1().h_full().min_w_0().child(main_content)),
+            )
+            .child(
+                div()
+                    .h(px(26.0))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .bg(theme.tab_bar)
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(format!("Workspace: {}", self.workspace_display))
+                    .child({
+                        let mcp_running =
+                            self._http_server.is_some() || self._ipc_server.is_some();
+                        let http_url = self.http_display.clone();
+                        let ipc_path = self.socket_display.clone();
+                        let activity = recent_activity;
+                        let icon_color = if mcp_running {
+                            theme.foreground
+                        } else {
+                            theme.muted_foreground
+                        };
+
+                        let mut right_bar = div().flex().items_center().gap_2();
+
+                        if let Some(status) = &mcp_status {
+                            let is_active = status.is_active();
+                            let dot_color = if is_active {
+                                theme.success
+                            } else {
+                                theme.muted_foreground.opacity(0.5)
+                            };
+                            let status_text = if is_active {
+                                format!("Tailoring: {} ({})", status.label, status.last_tool)
+                            } else {
+                                format!("Last: {}", status.label)
+                            };
+
+                            right_bar = right_bar.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(if is_active {
+                                        theme.success.opacity(0.12)
+                                    } else {
+                                        theme.muted.opacity(0.6)
+                                    })
+                                    .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot_color))
+                                    .child(
+                                        div()
+                                            .text_color(if is_active {
+                                                theme.foreground
+                                            } else {
+                                                theme.muted_foreground
+                                            })
+                                            .child(status_text),
+                                    ),
+                            );
+
+                            if let Some(target) = status.target.clone() {
+                                let seq = status.seq;
+                                let following = self.follow_llm;
+                                let btn = if following {
+                                    Button::new("btn-follow-llm")
+                                        .primary()
+                                        .xsmall()
+                                        .label("Following")
+                                } else {
+                                    Button::new("btn-follow-llm")
+                                        .ghost()
+                                        .xsmall()
+                                        .label("Follow")
+                                };
+                                right_bar = right_bar.child(btn.on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        this.follow_llm = !this.follow_llm;
+                                        if this.follow_llm {
+                                            this.last_followed_seq = seq;
+                                            this.jump_to_mcp_target(target.clone(), window, cx);
+                                        }
+                                        cx.notify();
+                                    },
+                                )));
+                            }
+                        }
+
+                        right_bar.child(
+                            Popover::new("status-mcp-popover")
+                            .anchor(Anchor::BottomRight)
+                            .trigger(
+                                Button::new("btn-mcp-status")
+                                    .ghost()
+                                    .xsmall()
+                                    .child(fluent_icon(FluentIcon::Plug, icon_color)),
+                            )
+                            .content(move |_, _, cx| {
+                                let t = cx.theme().clone();
+                                let http_url_copy = http_url.clone();
+                                let ipc_path_copy = ipc_path.clone();
+
+                                let mut card = div()
+                                    .w(px(340.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap_3()
+                                    .p_1()
+                                    .text_xs()
+                                    .text_color(t.popover_foreground);
+
+                                // Header
+                                card = card.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_sm()
+                                                .child(fluent_icon(
+                                                    FluentIcon::Plug,
+                                                    t.popover_foreground,
+                                                ))
+                                                .child("MCP Server"),
+                                        )
+                                        .child(
+                                            div()
+                                                .px_2()
+                                                .py_0p5()
+                                                .rounded_full()
+                                                .bg(if mcp_running {
+                                                    t.success.opacity(0.15)
+                                                } else {
+                                                    t.muted
+                                                })
+                                                .text_color(if mcp_running {
+                                                    t.success
+                                                } else {
+                                                    t.muted_foreground
+                                                })
+                                                .child(if mcp_running {
+                                                    "Running"
+                                                } else {
+                                                    "Offline"
+                                                }),
+                                        ),
+                                );
+
+                                // Streamable HTTP endpoint
+                                let mut http_row = div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded(px(6.0))
+                                    .bg(t.muted)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_color(t.foreground)
+                                            .child(
+                                                http_url
+                                                    .clone()
+                                                    .unwrap_or_else(|| "Disabled".into()),
+                                            ),
+                                    );
+                                if let Some(url_to_copy) = http_url_copy {
+                                    http_row = http_row.child(
+                                        Button::new("btn-copy-mcp-http")
+                                            .ghost()
+                                            .xsmall()
+                                            .child(fluent_icon(
+                                                FluentIcon::Copy,
+                                                t.muted_foreground,
+                                            ))
+                                            .on_click(move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    url_to_copy.clone(),
+                                                ));
+                                            }),
+                                    );
+                                }
+                                card = card.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_color(t.muted_foreground)
+                                                .child("Streamable HTTP"),
+                                        )
+                                        .child(http_row),
+                                );
+
+                                // Local IPC socket
+                                card = card.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_color(t.muted_foreground)
+                                                .child("Local IPC Socket (stdio bridge)"),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .gap_2()
+                                                .px_2()
+                                                .py_1()
+                                                .rounded(px(6.0))
+                                                .bg(t.muted)
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .overflow_hidden()
+                                                        .whitespace_nowrap()
+                                                        .text_color(t.foreground)
+                                                        .child(ipc_path.clone()),
+                                                )
+                                                .child(
+                                                    Button::new("btn-copy-mcp-ipc")
+                                                        .ghost()
+                                                        .xsmall()
+                                                        .child(fluent_icon(
+                                                            FluentIcon::Copy,
+                                                            t.muted_foreground,
+                                                        ))
+                                                        .on_click(move |_, _, cx| {
+                                                            cx.write_to_clipboard(
+                                                                ClipboardItem::new_string(
+                                                                    ipc_path_copy.clone(),
+                                                                ),
+                                                            );
+                                                        }),
+                                                ),
+                                        ),
+                                );
+
+                                // Recent activity list
+                                let mut activity_box = div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1p5()
+                                    .pt_1()
+                                    .border_t_1()
+                                    .border_color(t.border)
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(
+                                                div()
+                                                    .text_color(t.muted_foreground)
+                                                    .child("Recent Activity"),
+                                            )
+                                            .when(!activity.is_empty(), |d| {
+                                                d.child(
+                                                    div()
+                                                        .text_color(t.muted_foreground)
+                                                        .child(format!("{}", activity.len())),
+                                                )
+                                            }),
+                                    );
+                                if activity.is_empty() {
+                                    activity_box = activity_box.child(
+                                        div()
+                                            .px_2()
+                                            .py_2()
+                                            .rounded(px(6.0))
+                                            .bg(t.muted.opacity(0.5))
+                                            .text_color(t.muted_foreground)
+                                            .child("Idle — waiting for MCP client"),
+                                    );
+                                } else {
+                                    let mut list_container = div()
+                                        .flex()
+                                        .flex_col()
+                                        .rounded(px(6.0))
+                                        .border_1()
+                                        .border_color(t.border)
+                                        .overflow_hidden();
+                                    for (idx, item) in activity.iter().enumerate() {
+                                        let ok = item.ok;
+                                        let dot_color = if ok { t.success } else { t.danger };
+                                        let tool_name = item.tool.clone();
+                                        let summary = item.summary.clone();
+                                        let detail_tool = item.tool.clone();
+                                        let detail_summary = item.summary.clone();
+                                        let detail_args = item.arguments.clone();
+                                        let detail_err = item.error.clone();
+
+                                        let row = ListItem::new(ElementId::Name(
+                                            format!("mcp-activity-item-{idx}").into(),
+                                        ))
+                                        .px_2()
+                                        .py_0p5()
+                                        .when(idx > 0, |d| {
+                                            d.border_t_1().border_color(t.border)
+                                        })
+                                        .when(!ok, |d| d.bg(t.danger.opacity(0.12)))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_1p5()
+                                                .min_w_0()
+                                                .text_xs()
+                                                .child(
+                                                    div()
+                                                        .w(px(6.0))
+                                                        .h(px(6.0))
+                                                        .flex_shrink_0()
+                                                        .rounded_full()
+                                                        .bg(dot_color),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(t.foreground)
+                                                        .child(tool_name),
+                                                )
+                                                .when(!summary.is_empty(), |d| {
+                                                    d.child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .overflow_hidden()
+                                                            .whitespace_nowrap()
+                                                            .text_color(t.muted_foreground)
+                                                            .child(format!("· {summary}")),
+                                                    )
+                                                }),
+                                        );
+
+                                        let row_with_popover = Popover::new(ElementId::Name(
+                                            format!("mcp-activity-detail-{idx}").into(),
+                                        ))
+                                        .anchor(Anchor::RightCenter)
+                                        .trigger(row)
+                                        .content(move |_, _, cx| {
+                                            let pt = cx.theme().clone();
+                                            let copy_payload = serde_json::to_string_pretty(
+                                                &serde_json::json!({
+                                                    "tool": detail_tool,
+                                                    "ok": ok,
+                                                    "target": detail_summary,
+                                                    "arguments": detail_args.as_deref().and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok()),
+                                                    "error": detail_err,
+                                                }),
+                                            )
+                                            .unwrap_or_default();
+
+                                            let mut detail = div()
+                                                .w(px(320.0))
+                                                .flex()
+                                                .flex_col()
+                                                .gap_2()
+                                                .p_1()
+                                                .text_xs()
+                                                .text_color(pt.popover_foreground)
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .gap_2()
+                                                        .child(
+                                                            div()
+                                                                .flex()
+                                                                .items_center()
+                                                                .gap_1p5()
+                                                                .font_weight(FontWeight::SEMIBOLD)
+                                                                .child(
+                                                                    div()
+                                                                        .w(px(6.0))
+                                                                        .h(px(6.0))
+                                                                        .rounded_full()
+                                                                        .bg(if ok {
+                                                                            pt.success
+                                                                        } else {
+                                                                            pt.danger
+                                                                        }),
+                                                                )
+                                                                .child(detail_tool.clone()),
+                                                        )
+                                                        .child(
+                                                            Button::new(ElementId::Name(
+                                                                format!(
+                                                                    "btn-copy-mcp-act-{idx}"
+                                                                )
+                                                                .into(),
+                                                            ))
+                                                            .ghost()
+                                                            .xsmall()
+                                                            .child(fluent_icon(
+                                                                FluentIcon::Copy,
+                                                                pt.muted_foreground,
+                                                            ))
+                                                            .on_click(move |_, _, cx| {
+                                                                cx.write_to_clipboard(
+                                                                    ClipboardItem::new_string(
+                                                                        copy_payload.clone(),
+                                                                    ),
+                                                                );
+                                                            }),
+                                                        ),
+                                                );
+
+                                            if let Some(err_msg) = &detail_err {
+                                                detail = detail.child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .gap_1()
+                                                        .child(
+                                                            div()
+                                                                .text_color(pt.danger)
+                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .child("Error"),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .px_2()
+                                                                .py_1p5()
+                                                                .rounded(px(6.0))
+                                                                .bg(pt.danger.opacity(0.12))
+                                                                .text_color(pt.danger)
+                                                                .child(err_msg.clone()),
+                                                        ),
+                                                );
+                                            }
+
+                                            if let Some(args_str) = &detail_args {
+                                                detail = detail.child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .gap_1()
+                                                        .child(
+                                                            div()
+                                                                .text_color(pt.muted_foreground)
+                                                                .child("Arguments"),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .px_2()
+                                                                .py_1p5()
+                                                                .max_h(px(220.0))
+                                                                .overflow_hidden()
+                                                                .rounded(px(6.0))
+                                                                .bg(pt.muted)
+                                                                .text_color(pt.foreground)
+                                                                .child(args_str.clone()),
+                                                        ),
+                                                );
+                                            }
+
+                                            detail
+                                        });
+
+                                        list_container = list_container.child(row_with_popover);
+                                    }
+                                    activity_box = activity_box.child(list_container);
+                                }
+                                card.child(activity_box)
+                            }),
+                        )
+                    }),
+            )
+    }
+}
