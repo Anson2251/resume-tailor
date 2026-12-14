@@ -1,5 +1,46 @@
 # RELEASE NOTES
 
+## 0.2.3
+
+> **Archive tag, not a release — the last commit of the Vue app**
+
+`0.2.3` marks the final commit of the Electron + Vue 3 codebase (`f60e7d9`) so the old app stays reachable after the Rust rewrite that replaced it. Nothing was built from this tag and nothing is published for it. The work below was planned as the Vue app's 0.3.0; the Rust rewrite took over that version number, so it is recorded here.
+
+- **No `v` prefix, on purpose.** Shipped releases are tagged `v0.1.0` through `v0.2.2`; this tag drops the prefix to keep it separate from them.
+- **No version bump inside it.** `package.json` still reads `0.2.2`, so any build from this tag would name its artifacts after the previous release.
+- **No downloads.** If you want the last installable Vue release, use **v0.2.2** below.
+- **Superseded.** Every note below describes the Vue app up to this tag. The Rust + GPUI app starts at `0.3.0` and lives in `crates/`.
+
+### What changed since v0.2.2
+
+- **Chrome moved to Naive UI** — Flowbite Vue was not mature enough to build the shell on: theming meant hacking its CSS, and its popovers render in place, so any `overflow-hidden` ancestor clipped them. The shell, settings, agent, job list, forms, panels, and preview toolbars now use Naive UI, with a token bridge that carries the app theme into it instead of per-component CSS overrides. The resume and letter page, the templates, and the print CSS stay outside the chrome, so its styling cannot leak into an export. FormNav also moved into the resume panel and sits inside a teleport beside its cards, so pane overflow can no longer clip its hover list.
+- **Search across profiles and notes** — Finding an item meant opening profiles one at a time and scanning. `Cmd/Ctrl+K` or the toolbar button now searches profiles and notes together, with All / Profiles / Notes tabs, labeled meta rows, and highlighted excerpts; picking a hit opens that profile or note.
+- **A job starts from the posting** — Creating a job used to mean typing company and role into a blank form and attaching the JD afterwards. The New Job dialog now takes the posting itself (pasted text or PDF, optional URL), and one non-streaming completion (temperature 0, first 8k characters) proposes company, role, and posting number. The proposal lands in editable fields, so the job exists only after you confirm it. With no provider, model, or key the manual form stays available, and a failed or unparseable completion still reaches the confirm step, so extraction never blocks creation.
+- **Mira keeps running when you move** — Chat runs were component state, so switching panes or tabs aborted the stream. Runs now live in a module-level registry, each bound to its conversation, so a switch leaves the run going and its output still lands in the original thread. A new job with a JD (and a configured provider/model/key) also gets one unattended first pass: posting, gap map, honest edits, cover letter. The pane shows step progress while it works, then returns to the chat with the transcript.
+- **Postings without a PDF** — Not every posting comes as a file. The JD pane now takes pasted text and an optional URL, can replace an attached PDF, and counts characters against the 100k limit. All sources (`pdf`, `pasted`, `import`) go through `setJdContent`, so the provenance label matches what was attached, and swapping a PDF for text drops the orphaned bytes, with a prune on the next restore as backstop.
+- **Progress read from the job** — The old checklist asked you to tick stages by hand, and a tick could outlive the work it described. The four stages (import JD, analyze, tailor, cover letter) are now derived from the JD text, the override count, and the letter body. Only `analyzed` is stored, along with whether you or Mira marked it. Replacing the JD clears that mark and warns you to re-check before exporting.
+- **Panes keep their place** — Switching panes reset the composer and every scroll position, which hurt most when comparing the resume with the letter. A UI-only module now remembers drafts (per conversation), scroll positions for the chat, forms, and JD text, and the preview offset. No KeepAlive and no state library, so no new state layer was introduced.
+- **Sample data only on first run** — "Load sample" was a workspace-replacing action sitting in the UI long after first run. The sample workspace is now seeded only when no workspace exists, so a new install still gets a starting point without a button that replaces your work.
+- **Typed font family** — The style popover offered Sans, Serif, and Mono, so matching a specific typeface meant picking the nearest preset. The resume and the letter each accept a typed font-family list, and both still fall back to the template's font. The value is sanitized before it reaches CSS and applied after a 400ms pause, so a stray quote cannot break the declaration and typing does not save on every keystroke.
+
+### Fixes
+
+- **Usage meter** — It counted input tokens only, which understated how full the context was. It now adds cache reads and cache writes.
+- **Streaming** — Typing dots appeared before any text arrived, and the forced scroll to the bottom competed with normal scrolling. Dots now wait for the first content token, display writes are batched to 100ms with a flush at turn end, and the scroll-to-bottom waits 200ms.
+
+### Under the hood
+
+- **Workspace state out of `App.vue`** — Layout, persistence, mutations, and undo all lived in one component, so nothing outside the view could use or test them. Reactive state, debounced persistence, restore, job and item operations, overrides, undo, and serialization moved into a `useWorkspace` module singleton; `App.vue` keeps layout, panes, dialogs, and print/export, with the same debounce, 5s undo window, and first-run migration path.
+- **One write path for edits** — `AgentPanel` kept its own copy of the job mutations beside a duplicated `findMasterItem`, so every change had two places to update. The store now owns `jobMutations(job, master)` and one add-item helper (`addBlankItem` for the UI, `addItemWithFields` for Mira's tools), and the panel keeps only its hide-confirm dialog.
+- **Tools split by domain** — `tools.ts` held 17 tools in 717 lines. They now live under `src/agent/tools/` by domain, with `tools.ts` still the public entry, so no caller changed. A temporary harness compared metadata fingerprints and 98 execution scenarios against the old closure before the move.
+- **One section walker** — The preview text and the agent snapshot each walked the resume on their own, which let the two views drift. `serialize.ts` walks once and renders either form, with the snapshot bytes pinned by goldens captured before the move.
+- **Tests in CI** — The repo had 170 tests and no way to run them in CI. `pnpm test` and a checks workflow (typecheck, tests, formatting) now run on push and pull requests, with coverage added for the JD ingest path and `jdSource` normalization.
+
+### Data & compatibility
+
+- Jobs gained a persisted `workflow` block (`analyzed`, `analyzedBy`); old saves normalize to all-false and a stale `analyzedBy` is dropped. Replacing a JD resets the declarations, keeps the overrides and the letter, and warns "Posting changed — re-check before exporting." when there was something to reset.
+- `jdSource` gained `sourceKind`; legacy saves normalize to `pdf` and keep an empty `pdfRefId` for pasted entries. Old workspaces keep loading.
+
 ## 0.2.2
 
 > **Mira works everywhere again, and Settings gets out of the way 🛠️**
