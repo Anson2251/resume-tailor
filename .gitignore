@@ -10,3 +10,4 @@ electron/dist
 
 # Rust build artifacts
 /target
+resume-workspace/

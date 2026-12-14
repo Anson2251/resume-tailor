@@ -6,7 +6,7 @@ mod state;
 mod workbench;
 
 use crate::icons::AppAssets;
-use crate::state::AppState;
+use crate::state::{AppState, SharedAppState};
 use crate::workbench::WorkbenchView;
 use gpui_kit::*;
 use resume_tailor_mcp::{
@@ -16,6 +16,53 @@ use resume_tailor_mcp::{
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+struct AppMcpServers {
+    _ipc: Option<IpcServer>,
+    _http: Option<HttpMcpServer>,
+}
+
+impl Global for AppMcpServers {}
+
+fn open_workbench_window(
+    state: SharedAppState,
+    workspace_dir: PathBuf,
+    mcp_connected: bool,
+    http_display: Option<String>,
+    cx: &mut App,
+) {
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1280.0), px(820.0)),
+            cx,
+        ))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Resume Tailor".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    gpui_kit::open_window(options, cx, move |window, cx| {
+        gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+        window
+            .observe_window_appearance(|window, cx| {
+                gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+            })
+            .detach();
+        cx.new(|cx| {
+            WorkbenchView::new(
+                state,
+                workspace_dir,
+                mcp_connected,
+                http_display,
+                window,
+                cx,
+            )
+        })
+    })
+    .detach();
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -59,11 +106,7 @@ fn main() {
     let gui_args = &args[1..];
     let workspace_dir = first_positional_arg(gui_args, &["--mcp-http", "--mcp-http-path"])
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join("resume-workspace")
-        });
+        .unwrap_or_else(default_workspace_dir);
 
     let templates_dir = dirs_templates_path();
     let app_state = Arc::new(Mutex::new(
@@ -72,7 +115,6 @@ fn main() {
     ));
 
     let sock_path = default_socket_path();
-    let sock_display = sock_path.display().to_string();
     let state_ipc = app_state.clone();
     let ipc_server = match IpcServer::start(&sock_path, move |req| {
         let mut guard = state_ipc.lock().unwrap();
@@ -108,45 +150,53 @@ fn main() {
     };
     let http_display = http_server.as_ref().map(|s| s.url());
 
-    gpui_kit::application()
-        .with_assets(AppAssets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            menu::init_os_menu(cx);
-            cx.activate(true);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    None,
-                    size(px(1280.0), px(820.0)),
+    let mcp_connected = ipc_server.is_some() || http_server.is_some();
+
+    let app = gpui_kit::application().with_assets(AppAssets);
+    app.on_reopen({
+        let st = app_state.clone();
+        let ws_dir = workspace_dir.clone();
+        let http_disp = http_display.clone();
+        move |cx| {
+            if let Some(win) = cx.windows().first().copied() {
+                let _ = win.update(cx, |_, window, _| window.activate_window());
+            } else {
+                open_workbench_window(
+                    st.clone(),
+                    ws_dir.clone(),
+                    mcp_connected,
+                    http_disp.clone(),
                     cx,
-                ))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Resume Tailor".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            let st = app_state.clone();
-            let ws_dir = workspace_dir.clone();
-            let sock_disp = sock_display.clone();
-            let http_disp = http_display.clone();
-            let mut ipc = ipc_server;
-            let mut http = http_server;
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
-                window
-                    .observe_window_appearance(|window, cx| {
-                        gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
-                    })
-                    .detach();
-                let server = ipc.take();
-                let http_srv = http.take();
-                cx.new(|cx| {
-                    WorkbenchView::new(st, ws_dir, server, sock_disp, http_srv, http_disp, window, cx)
-                })
-            })
-            .detach();
+                );
+            }
+            cx.activate(true);
+        }
+    });
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        menu::init_os_menu(cx);
+        cx.set_global(AppMcpServers {
+            _ipc: ipc_server,
+            _http: http_server,
         });
+
+        #[cfg(not(target_os = "macos"))]
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+
+        cx.activate(true);
+        open_workbench_window(
+            app_state.clone(),
+            workspace_dir.clone(),
+            mcp_connected,
+            http_display.clone(),
+            cx,
+        );
+    });
 }
 
 fn has_flag(args: &[String], flag: &str) -> bool {
@@ -167,7 +217,7 @@ fn first_positional_arg(args: &[String], value_flags: &[&str]) -> Option<String>
             i += 2;
             continue;
         }
-        if a.starts_with("--") {
+        if a.starts_with('-') {
             i += 1;
             continue;
         }
@@ -207,8 +257,35 @@ fn parse_http_config(args: &[String]) -> Result<HttpServerConfig, String> {
     Ok(cfg)
 }
 
+fn default_workspace_dir() -> PathBuf {
+    if let Ok(cwd) = std::env::current_dir() {
+        let local = cwd.join("resume-workspace");
+        if local.exists() {
+            return local;
+        }
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .ok()
+        .filter(|h| !h.trim().is_empty());
+    if let Some(home) = home {
+        return PathBuf::from(home).join("Documents").join("Resume Tailor");
+    }
+    std::env::temp_dir().join("resume-tailor-workspace")
+}
+
 fn dirs_templates_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            return PathBuf::from(appdata)
+                .join("resume-tailor")
+                .join("templates");
+        }
+    }
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_else(|_| ".".into());
     PathBuf::from(home)
         .join(".config")
         .join("resume-tailor")

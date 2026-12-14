@@ -117,12 +117,18 @@ pub fn fluent_icon(icon: FluentIcon, color: impl Into<Hsla>) -> Svg {
         .text_color(color.into())
 }
 
-/// Combined asset source: embedded Fluent icons + `gpui_kit::assets::Assets` fallback.
+pub const APP_ICON_ASSET_PATH: &str = "app/icon-192.png";
+const APP_ICON_BYTES: &[u8] = include_bytes!("../../../public/icons/icon-192.png");
+
+/// Combined asset source: embedded Fluent icons + app icon + `gpui_kit::assets::Assets` fallback.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == APP_ICON_ASSET_PATH {
+            return Ok(Some(Cow::Borrowed(APP_ICON_BYTES)));
+        }
         for icon in FluentIcon::ALL {
             if path == icon.path() {
                 return Ok(Some(Cow::Borrowed(icon.bytes())));

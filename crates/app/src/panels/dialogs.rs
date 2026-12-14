@@ -1,3 +1,4 @@
+use crate::icons::{fluent_icon, FluentIcon, APP_ICON_ASSET_PATH};
 use crate::state::SharedAppState;
 use chrono::Utc;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -19,6 +20,144 @@ use resume_tailor_store::{
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+/// Opens the About Resume Tailor modal dialog displaying app icon, Cargo version, and built git SHA.
+pub fn open_about_dialog(window: &mut Window, cx: &mut App) {
+    let version = env!("CARGO_PKG_VERSION");
+    let git_sha = env!("APP_GIT_SHA");
+    let git_sha_full = env!("APP_GIT_SHA_FULL");
+    let copy_info = format!("Resume Tailor v{version} ({git_sha_full})");
+
+    window.open_dialog(cx, move |dialog, _window, cx| {
+        let theme = cx.theme().clone();
+        let copy_text = copy_info.clone();
+        dialog
+            .title("About")
+            .w(px(380.0))
+            .child(
+                div()
+                    .py_2()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                img(APP_ICON_ASSET_PATH)
+                                    .size(px(48.0))
+                                    .rounded(px(10.0))
+                                    .flex_shrink_0(),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .text_base()
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(theme.foreground)
+                                            .child("Resume Tailor"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child("Local-first resume and cover letter tailoring workbench"),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(theme.muted)
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_color(theme.muted_foreground)
+                                            .child("Version"),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_family(theme.mono_font_family.clone())
+                                            .text_color(theme.foreground)
+                                            .child(format!("v{version}")),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_color(theme.muted_foreground)
+                                            .child("Commit"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .font_family(theme.mono_font_family.clone())
+                                                    .text_color(theme.foreground)
+                                                    .child(git_sha),
+                                            )
+                                            .child(
+                                                Button::new("about-copy-sha")
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .tooltip("Copy full commit SHA")
+                                                    .child(fluent_icon(
+                                                        FluentIcon::Copy,
+                                                        theme.muted_foreground,
+                                                    ))
+                                                    .on_click(move |_, _, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                git_sha_full.to_string(),
+                                                            ),
+                                                        );
+                                                    }),
+                                            ),
+                                    ),
+                            ),
+                    ),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("about-copy-version")
+                            .label("Copy Version")
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+                            }),
+                    )
+                    .child(
+                        Button::new("about-close")
+                            .primary()
+                            .label("OK")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    ),
+            )
+    });
+}
 
 /// Opens a modal dialog prompting for a new cycle (pulse) name.
 pub fn open_new_cycle_dialog(

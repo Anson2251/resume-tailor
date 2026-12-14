@@ -1,10 +1,10 @@
 use crate::icons::{fluent_icon, FluentIcon};
 use crate::menu::{
-    CloseWindow, ImportArchive, ImportJobArchive, Minimize, NewJob, NewPulse, OpenMaster,
+    About, CloseWindow, ImportArchive, ImportJobArchive, Minimize, NewJob, NewPulse, OpenMaster,
     OpenWorkspace, ShowNotes, ShowPulses, ShowTemplates, ToggleFullScreen,
 };
 use crate::panels::dialogs::{
-    open_job_import_reconcile_dialog, open_new_cycle_dialog, open_new_job_dialog,
+    open_about_dialog, open_job_import_reconcile_dialog, open_new_cycle_dialog, open_new_job_dialog,
 };
 use crate::panels::{
     CoverLetterPanel, CyclesPanel, DocumentEditorPanel, ExplorerAction, ExplorerPanel,
@@ -23,7 +23,7 @@ use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use resume_tailor_core::Scope;
-use resume_tailor_mcp::{ActivityEvent, HttpMcpServer, IpcServer};
+use resume_tailor_mcp::ActivityEvent;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -64,9 +64,7 @@ pub struct WorkbenchView {
     templates_panel: Entity<TemplatesPanel>,
     _dock_skin: Rc<DockSkin>,
     _focus_subs: Vec<Subscription>,
-    _ipc_server: Option<IpcServer>,
-    socket_display: String,
-    _http_server: Option<HttpMcpServer>,
+    mcp_connected: bool,
     http_display: Option<String>,
     workspace_display: String,
     last_seen_version: u64,
@@ -80,9 +78,7 @@ impl WorkbenchView {
     pub fn new(
         state: SharedAppState,
         workspace_dir: PathBuf,
-        ipc_server: Option<IpcServer>,
-        socket_display: String,
-        http_server: Option<HttpMcpServer>,
+        mcp_connected: bool,
         http_display: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -281,8 +277,11 @@ impl WorkbenchView {
             .map(WorkbenchTab::Pulse)
             .unwrap_or(WorkbenchTab::Notes);
 
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
+
         Self {
-            focus_handle: cx.focus_handle(),
+            focus_handle,
             state,
             active_tab,
             dock_area,
@@ -296,9 +295,7 @@ impl WorkbenchView {
             templates_panel,
             _dock_skin: dock_skin,
             _focus_subs: focus_subs,
-            _ipc_server: ipc_server,
-            socket_display,
-            _http_server: http_server,
+            mcp_connected,
             http_display,
             workspace_display: workspace_dir.display().to_string(),
             last_seen_version: 1,
@@ -1117,6 +1114,9 @@ impl Render for WorkbenchView {
         div()
             .id("workbench-root")
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|_, _: &About, window, cx| {
+                open_about_dialog(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &NewPulse, window, cx| {
                 let weak_self = cx.entity().downgrade();
                 open_new_cycle_dialog(this.state.clone(), window, cx, move |name, _, cx| {
@@ -1229,10 +1229,8 @@ impl Render for WorkbenchView {
                             .child(format!("Workspace: {}", self.workspace_display)),
                     )
                     .child({
-                        let mcp_running =
-                            self._http_server.is_some() || self._ipc_server.is_some();
+                        let mcp_running = self.mcp_connected;
                         let http_url = self.http_display.clone();
-                        let ipc_path = self.socket_display.clone();
                         let activity = recent_activity;
                         let icon_color = if mcp_running {
                             theme.foreground
@@ -1333,7 +1331,22 @@ impl Render for WorkbenchView {
                             .content(move |_, _, cx| {
                                 let t = cx.theme().clone();
                                 let http_url_copy = http_url.clone();
-                                let ipc_path_copy = ipc_path.clone();
+                                let exe_path = std::env::current_exe()
+                                    .ok()
+                                    .map(|p| p.display().to_string())
+                                    .unwrap_or_else(|| "resume-tailor".to_string());
+                                let stdio_display = format!("{exe_path} mcp");
+                                let stdio_config_json = serde_json::to_string_pretty(
+                                    &serde_json::json!({
+                                        "mcpServers": {
+                                            "resume-tailor": {
+                                                "command": exe_path,
+                                                "args": ["mcp"]
+                                            }
+                                        }
+                                    }),
+                                )
+                                .unwrap_or_else(|_| stdio_display.clone());
 
                                 let mut card = div()
                                     .w(px(340.0))
@@ -1438,7 +1451,7 @@ impl Render for WorkbenchView {
                                         .child(http_row),
                                 );
 
-                                // Local IPC socket
+                                // Stdio MCP client config (copies ready-to-paste JSON)
                                 card = card.child(
                                     div()
                                         .flex()
@@ -1447,7 +1460,7 @@ impl Render for WorkbenchView {
                                         .child(
                                             div()
                                                 .text_color(t.muted_foreground)
-                                                .child("Local IPC Socket (stdio bridge)"),
+                                                .child("Stdio MCP Config (JSON)"),
                                         )
                                         .child(
                                             div()
@@ -1465,13 +1478,16 @@ impl Render for WorkbenchView {
                                                         .min_w_0()
                                                         .overflow_hidden()
                                                         .whitespace_nowrap()
+                                                        .text_ellipsis()
+                                                        .font_family(t.mono_font_family.clone())
                                                         .text_color(t.foreground)
-                                                        .child(ipc_path.clone()),
+                                                        .child(stdio_display.clone()),
                                                 )
                                                 .child(
-                                                    Button::new("btn-copy-mcp-ipc")
+                                                    Button::new("btn-copy-mcp-stdio")
                                                         .ghost()
                                                         .xsmall()
+                                                        .tooltip("Copy stdio MCP JSON config")
                                                         .child(fluent_icon(
                                                             FluentIcon::Copy,
                                                             t.muted_foreground,
@@ -1479,7 +1495,7 @@ impl Render for WorkbenchView {
                                                         .on_click(move |_, _, cx| {
                                                             cx.write_to_clipboard(
                                                                 ClipboardItem::new_string(
-                                                                    ipc_path_copy.clone(),
+                                                                    stdio_config_json.clone(),
                                                                 ),
                                                             );
                                                         }),
