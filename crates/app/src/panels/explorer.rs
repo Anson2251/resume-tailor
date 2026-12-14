@@ -1,5 +1,5 @@
 use crate::icons::{fluent_icon, FluentIcon};
-use crate::panels::dialogs::open_new_job_dialog;
+use crate::panels::dialogs::{open_confirm_delete_dialog, open_new_job_dialog};
 use crate::panels::PreviewTarget;
 use crate::state::SharedAppState;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -95,6 +95,10 @@ impl Focusable for ExplorerPanel {
 impl BasePanel for ExplorerPanel {
     fn panel_name(&self) -> &'static str {
         "ExplorerPanel"
+    }
+
+    fn closable(&self, _: &App) -> bool {
+        false
     }
 }
 
@@ -480,13 +484,35 @@ impl Render for ExplorerPanel {
                                                     FluentIcon::Dismiss,
                                                     theme.danger,
                                                 ))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let mut guard = this.state.lock().unwrap();
-                                                    let _ = guard.apply_action(Action::DeleteJob {
-                                                        pulse: del_pulse.clone(),
-                                                        handle: del_handle.clone(),
-                                                    });
-                                                    cx.notify();
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    let state = this.state.clone();
+                                                    let del_pulse = del_pulse.clone();
+                                                    let del_handle = del_handle.clone();
+                                                    let weak_self = cx.entity().downgrade();
+                                                    open_confirm_delete_dialog(
+                                                        "Delete Job?",
+                                                        format!(
+                                                            "Delete job \"{del_handle}\" from \"{del_pulse}\"?"
+                                                        ),
+                                                        "This will permanently remove the job, its cover letter, JD, and snapshots.",
+                                                        "Delete Job",
+                                                        window,
+                                                        cx,
+                                                        move |_, cx| {
+                                                            {
+                                                                let mut guard = state.lock().unwrap();
+                                                                let _ = guard.apply_action(
+                                                                    Action::DeleteJob {
+                                                                        pulse: del_pulse.clone(),
+                                                                        handle: del_handle.clone(),
+                                                                    },
+                                                                );
+                                                            }
+                                                            let _ = weak_self.update(cx, |_, cx| {
+                                                                cx.notify();
+                                                            });
+                                                        },
+                                                    );
                                                 })),
                                         ),
                                 ),

@@ -17,7 +17,7 @@
     ),
   )
   set text(
-    font: resolve-font(style.font, ("New Computer Modern", "Libertinus Serif")),
+    font: resolve-font(style.font, ("Libertinus Serif", "New Computer Modern")),
     size: base-size,
     fill: luma(30),
   )
@@ -47,7 +47,7 @@
       }
     ]
     #if chips.len() > 0 {
-      v(0.34em * sp)
+      v(0.48em * sp)
       render-contact-block(
         chips,
         sep: "  |  ",
@@ -55,7 +55,7 @@
         text-size: 0.87em,
         text-fill: luma(75),
         align-mode: center,
-        line-gap: 0.14em * sp,
+        line-gap: 0.36em * sp,
       )
     }
   ]

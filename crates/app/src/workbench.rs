@@ -1,12 +1,15 @@
 use crate::icons::{fluent_icon, FluentIcon};
 use crate::menu::{
-    CloseWindow, ImportArchive, Minimize, NewJob, NewPulse, OpenMaster, OpenWorkspace, ShowNotes,
-    ShowPulses, ShowTemplates, ToggleFullScreen,
+    CloseWindow, ImportArchive, ImportJobArchive, Minimize, NewJob, NewPulse, OpenMaster,
+    OpenWorkspace, ShowNotes, ShowPulses, ShowTemplates, ToggleFullScreen,
 };
-use crate::panels::dialogs::{open_new_cycle_dialog, open_new_job_dialog};
+use crate::panels::dialogs::{
+    open_job_import_reconcile_dialog, open_new_cycle_dialog, open_new_job_dialog,
+};
 use crate::panels::{
     CoverLetterPanel, CyclesPanel, DocumentEditorPanel, ExplorerAction, ExplorerPanel,
-    HistoryPanel, JdPanel, NotesPanel, PdfPreviewPanel, PreviewTarget, TemplatesPanel,
+    HistoryPanel, JdPanel, NotesPanel, OutlineJump, OutlinePanel, PdfPreviewPanel, PreviewTarget,
+    TemplatesPanel,
 };
 use crate::state::{McpFocusTarget, SharedAppState};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -21,7 +24,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use resume_tailor_core::Scope;
 use resume_tailor_mcp::{ActivityEvent, HttpMcpServer, IpcServer};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -53,11 +56,14 @@ pub struct WorkbenchView {
     dock_area: Entity<DockArea>,
     open_tabs: HashMap<TabKey, PanelId>,
     editor_entities: HashMap<Scope, WeakEntity<DocumentEditorPanel>>,
+    preview_entities: HashMap<PreviewTarget, WeakEntity<PdfPreviewPanel>>,
     explorer: Entity<ExplorerPanel>,
+    outline: Entity<OutlinePanel>,
     cycles_panel: Entity<CyclesPanel>,
     notes_panel: Entity<NotesPanel>,
     templates_panel: Entity<TemplatesPanel>,
     _dock_skin: Rc<DockSkin>,
+    _focus_subs: Vec<Subscription>,
     _ipc_server: Option<IpcServer>,
     socket_display: String,
     _http_server: Option<HttpMcpServer>,
@@ -139,12 +145,35 @@ impl WorkbenchView {
                 .unwrap_or(Scope::Master)
         };
 
-        let left_layout =
-            DockLayout::tabs().panel_view(Arc::new(PanelHandle::new(explorer.clone())), cx);
+        let weak_self_outline = cx.entity().downgrade();
+        let outline = cx.new(|cx| {
+            OutlinePanel::new(
+                state.clone(),
+                initial_job_scope.clone(),
+                move |jump, window, cx| {
+                    let _ = weak_self_outline.update(cx, |this, cx| {
+                        this.handle_outline_jump(jump, window, cx);
+                    });
+                },
+                cx,
+            )
+        });
 
+        let left_layout = DockLayout::tabs()
+            .panel_view(Arc::new(PanelHandle::new(explorer.clone())), cx)
+            .panel_view(Arc::new(PanelHandle::new(outline.clone())), cx);
+
+        let mut focus_subs: Vec<Subscription> = Vec::new();
         let mut open_tabs = HashMap::new();
         let master_ed =
             cx.new(|cx| DocumentEditorPanel::new(state.clone(), Scope::Master, window, cx));
+        focus_subs.push(cx.on_focus_in(
+            &Focusable::focus_handle(&master_ed, cx),
+            window,
+            |this, _, cx| {
+                this.set_outline_scope(Scope::Master, cx);
+            },
+        ));
         open_tabs.insert(
             TabKey::Editor(Scope::Master),
             PanelId::from(master_ed.entity_id()),
@@ -158,6 +187,14 @@ impl WorkbenchView {
             let job_ed = cx.new(|cx| {
                 DocumentEditorPanel::new(state.clone(), initial_job_scope.clone(), window, cx)
             });
+            let scope_for_focus = initial_job_scope.clone();
+            focus_subs.push(cx.on_focus_in(
+                &Focusable::focus_handle(&job_ed, cx),
+                window,
+                move |this, _, cx| {
+                    this.set_outline_scope(scope_for_focus.clone(), cx);
+                },
+            ));
             open_tabs.insert(
                 TabKey::Editor(initial_job_scope.clone()),
                 PanelId::from(job_ed.entity_id()),
@@ -175,6 +212,17 @@ impl WorkbenchView {
                 cx,
             )
         });
+        let scope_for_prev_focus = initial_job_scope.clone();
+        focus_subs.push(cx.on_focus_in(
+            &Focusable::focus_handle(&preview, cx),
+            window,
+            move |this, _, cx| {
+                this.set_outline_scope(scope_for_prev_focus.clone(), cx);
+            },
+        ));
+        let mut preview_entities: HashMap<PreviewTarget, WeakEntity<PdfPreviewPanel>> =
+            HashMap::new();
+        preview_entities.insert(initial_preview_target.clone(), preview.downgrade());
         open_tabs.insert(
             TabKey::Preview(initial_preview_target),
             PanelId::from(preview.entity_id()),
@@ -207,9 +255,19 @@ impl WorkbenchView {
                     || view.last_seen_mcp_seq != mcp_seq
                     || view.last_mcp_active != mcp_active
                 {
+                    let version_changed = view.last_seen_version != ver;
                     view.last_seen_version = ver;
                     view.last_seen_mcp_seq = mcp_seq;
                     view.last_mcp_active = mcp_active;
+                    if version_changed {
+                        for weak in view.editor_entities.values() {
+                            let _ = weak.update(cx, |_, cx| cx.notify());
+                        }
+                        for weak in view.preview_entities.values() {
+                            let _ = weak.update(cx, |_, cx| cx.notify());
+                        }
+                        view.outline.update(cx, |_, cx| cx.notify());
+                    }
                     cx.notify();
                 }
             });
@@ -230,11 +288,14 @@ impl WorkbenchView {
             dock_area,
             open_tabs,
             editor_entities,
+            preview_entities,
             explorer,
+            outline,
             cycles_panel,
             notes_panel,
             templates_panel,
             _dock_skin: dock_skin,
+            _focus_subs: focus_subs,
             _ipc_server: ipc_server,
             socket_display,
             _http_server: http_server,
@@ -322,21 +383,40 @@ impl WorkbenchView {
         .detach();
     }
 
-    fn trigger_import_archive(&mut self, cx: &mut Context<Self>) {
+    fn trigger_import_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import Resume Tailor archive (.zip or .json)".into()),
+            prompt: Some("Import Resume Tailor archive (.zip, .json, or .rtjob.json)".into()),
         });
         let state = self.state.clone();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
+
+            let is_job_archive = cx
+                .background_executor()
+                .spawn({
+                    let p = path.clone();
+                    async move {
+                        std::fs::read(&p)
+                            .map(|b| resume_tailor_store::is_job_archive_bytes(&b))
+                            .unwrap_or(false)
+                    }
+                })
+                .await;
+
+            if is_job_archive {
+                let _ = this.update_in(cx, |view, window, cx| {
+                    view.import_job_archive_from_path(path, window, cx);
+                });
+                return;
+            }
 
             let store = {
                 let guard = state.lock().unwrap();
@@ -390,6 +470,199 @@ impl WorkbenchView {
         .detach();
     }
 
+    fn trigger_import_job_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import Job Archive (.rtjob.json)".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.import_job_archive_from_path(path, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn import_job_archive_from_path(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.state.clone();
+        let selected_pulse = match &self.active_tab {
+            WorkbenchTab::Pulse(name) => Some(name.clone()),
+            _ => None,
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let parsed = cx
+                .background_executor()
+                .spawn(async move { resume_tailor_store::read_job_archive(&path) })
+                .await;
+
+            let archive = match parsed {
+                Ok(a) => a,
+                Err(e) => {
+                    let _ = this.update(cx, |view, cx| {
+                        let mut guard = view.state.lock().unwrap();
+                        guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                            tool: "import_job_archive".into(),
+                            summary: "Import job archive".into(),
+                            ok: false,
+                            arguments: None,
+                            error: Some(e.to_string()),
+                        });
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+
+            let _ = this.update_in(cx, |view, window, cx| {
+                let target_pulse = selected_pulse
+                    .clone()
+                    .filter(|p| !p.trim().is_empty())
+                    .or_else(|| {
+                        if !archive.pulse_hint.trim().is_empty() {
+                            Some(archive.pulse_hint.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| "Imported".to_string());
+
+                let (plan, avail_resume_tpls, avail_letter_tpls) = {
+                    let guard = state.lock().unwrap();
+                    let plan = resume_tailor_store::plan_job_archive_import(
+                        &guard.workspace.master,
+                        &archive,
+                    );
+                    let mut r_tpls: HashSet<String> = resume_tailor_render::list_builtin_templates(
+                        resume_tailor_store::TemplateKind::Resume,
+                    )
+                    .into_iter()
+                    .map(|t| t.id)
+                    .collect();
+                    let mut l_tpls: HashSet<String> = resume_tailor_render::list_builtin_templates(
+                        resume_tailor_store::TemplateKind::Letter,
+                    )
+                    .into_iter()
+                    .map(|t| t.id)
+                    .collect();
+                    if let Ok(user_tpls) = guard.template_store.list() {
+                        for t in user_tpls {
+                            match t.kind {
+                                resume_tailor_store::TemplateKind::Resume => {
+                                    r_tpls.insert(t.id);
+                                }
+                                resume_tailor_store::TemplateKind::Letter => {
+                                    l_tpls.insert(t.id);
+                                }
+                            }
+                        }
+                    }
+                    (plan, r_tpls, l_tpls)
+                };
+                let avail_fonts = resume_tailor_render::bundled_font_families();
+
+                if plan.unmatched.is_empty() {
+                    let empty_decisions = HashMap::new();
+                    let res = {
+                        let mut guard = state.lock().unwrap();
+                        let store = guard.store.clone();
+                        let res = resume_tailor_store::apply_job_archive_import(
+                            &mut guard.workspace,
+                            &store,
+                            &archive,
+                            &plan,
+                            &target_pulse,
+                            &empty_decisions,
+                            &avail_resume_tpls,
+                            &avail_letter_tpls,
+                            &avail_fonts,
+                        );
+                        match &res {
+                            Ok(report) => {
+                                guard.version += 1;
+                                guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                                    tool: "import_job_archive".into(),
+                                    summary: format!(
+                                        "Imported job {}/{} ({} exact, {} override)",
+                                        report.pulse,
+                                        report.handle,
+                                        report.exact_matches,
+                                        report.overridden_matches
+                                    ),
+                                    ok: true,
+                                    arguments: None,
+                                    error: None,
+                                });
+                            }
+                            Err(e) => {
+                                guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                                    tool: "import_job_archive".into(),
+                                    summary: "Import job archive".into(),
+                                    ok: false,
+                                    arguments: None,
+                                    error: Some(e.to_string()),
+                                });
+                            }
+                        }
+                        res
+                    };
+                    if let Ok(report) = res {
+                        view.select_pulse(report.pulse.clone(), cx);
+                        view.handle_explorer_action(
+                            ExplorerAction::OpenEditor(Scope::Job {
+                                pulse: report.pulse,
+                                handle: report.handle,
+                            }),
+                            window,
+                            cx,
+                        );
+                    }
+                    cx.notify();
+                } else {
+                    let weak_self = cx.entity().downgrade();
+                    open_job_import_reconcile_dialog(
+                        state.clone(),
+                        archive,
+                        plan,
+                        target_pulse,
+                        avail_resume_tpls,
+                        avail_letter_tpls,
+                        avail_fonts,
+                        window,
+                        cx,
+                        move |report, window, cx| {
+                            let _ = weak_self.update(cx, |view, cx| {
+                                view.select_pulse(report.pulse.clone(), cx);
+                                view.handle_explorer_action(
+                                    ExplorerAction::OpenEditor(Scope::Job {
+                                        pulse: report.pulse,
+                                        handle: report.handle,
+                                    }),
+                                    window,
+                                    cx,
+                                );
+                                cx.notify();
+                            });
+                        },
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
     fn open_or_focus_tab(
         &mut self,
         key: TabKey,
@@ -429,22 +702,58 @@ impl WorkbenchView {
                 if let Scope::Job { ref pulse, .. } = scope {
                     self.select_pulse(pulse.clone(), cx);
                 }
+                self.set_outline_scope(scope.clone(), cx);
                 let mut created_weak: Option<WeakEntity<DocumentEditorPanel>> = None;
+                let mut created_focus: Option<FocusHandle> = None;
                 let scope_for_map = scope.clone();
                 self.open_or_focus_tab(TabKey::Editor(scope.clone()), window, cx, |window, cx| {
                     let panel = cx.new(|cx| DocumentEditorPanel::new(st, scope, window, cx));
                     created_weak = Some(panel.downgrade());
+                    created_focus = Some(Focusable::focus_handle(&panel, cx));
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
                 });
                 if let Some(weak) = created_weak {
-                    self.editor_entities.insert(scope_for_map, weak);
+                    self.editor_entities.insert(scope_for_map.clone(), weak);
+                }
+                if let Some(fh) = created_focus {
+                    self._focus_subs.push(cx.on_focus_in(
+                        &fh,
+                        window,
+                        move |this, _, cx| {
+                            this.set_outline_scope(scope_for_map.clone(), cx);
+                        },
+                    ));
                 }
             }
             ExplorerAction::OpenPreview(target) => {
+                let target_for_map = target.clone();
+                let resume_scope = match &target {
+                    PreviewTarget::Resume(s) => Some(s.clone()),
+                    _ => None,
+                };
+                if let Some(ref s) = resume_scope {
+                    self.set_outline_scope(s.clone(), cx);
+                }
+                let mut created_weak: Option<WeakEntity<PdfPreviewPanel>> = None;
+                let mut created_focus: Option<FocusHandle> = None;
                 self.open_or_focus_tab(TabKey::Preview(target.clone()), window, cx, |window, cx| {
                     let panel = cx.new(|cx| PdfPreviewPanel::new(st, target, window, cx));
+                    created_weak = Some(panel.downgrade());
+                    created_focus = Some(Focusable::focus_handle(&panel, cx));
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
                 });
+                if let Some(weak) = created_weak {
+                    self.preview_entities.insert(target_for_map, weak);
+                }
+                if let (Some(fh), Some(sc)) = (created_focus, resume_scope) {
+                    self._focus_subs.push(cx.on_focus_in(
+                        &fh,
+                        window,
+                        move |this, _, cx| {
+                            this.set_outline_scope(sc.clone(), cx);
+                        },
+                    ));
+                }
             }
             ExplorerAction::OpenLetter {
                 pulse,
@@ -503,6 +812,28 @@ impl WorkbenchView {
                         )
                     });
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
+                });
+            }
+        }
+    }
+
+    fn set_outline_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        self.outline.update(cx, |o, cx| {
+            o.set_scope(scope, cx);
+        });
+    }
+
+    fn handle_outline_jump(
+        &mut self,
+        jump: OutlineJump,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.handle_explorer_action(ExplorerAction::OpenEditor(jump.scope.clone()), window, cx);
+        if let Some(weak) = self.editor_entities.get(&jump.scope) {
+            if let Some(ed) = weak.upgrade() {
+                ed.update(cx, |panel, cx| {
+                    panel.reveal_target(jump.item_id.as_deref(), jump.section_id.as_deref(), cx);
                 });
             }
         }
@@ -828,8 +1159,11 @@ impl Render for WorkbenchView {
             .on_action(cx.listener(|this, _: &OpenWorkspace, _, cx| {
                 this.trigger_open_workspace(cx);
             }))
-            .on_action(cx.listener(|this, _: &ImportArchive, _, cx| {
-                this.trigger_import_archive(cx);
+            .on_action(cx.listener(|this, _: &ImportArchive, window, cx| {
+                this.trigger_import_archive(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ImportJobArchive, window, cx| {
+                this.trigger_import_job_archive(window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenMaster, window, cx| {
                 let pulse = this.state.lock().unwrap().workspace.pulses.keys().next().cloned();
@@ -885,7 +1219,15 @@ impl Render for WorkbenchView {
                     .border_color(theme.border)
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(format!("Workspace: {}", self.workspace_display))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(format!("Workspace: {}", self.workspace_display)),
+                    )
                     .child({
                         let mcp_running =
                             self._http_server.is_some() || self._ipc_server.is_some();
@@ -917,6 +1259,8 @@ impl Render for WorkbenchView {
                                 div()
                                     .flex()
                                     .items_center()
+                                    .max_w(px(280.0))
+                                    .overflow_hidden()
                                     .gap_1p5()
                                     .px_2()
                                     .py_0p5()
@@ -926,9 +1270,21 @@ impl Render for WorkbenchView {
                                     } else {
                                         theme.muted.opacity(0.6)
                                     })
-                                    .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot_color))
                                     .child(
                                         div()
+                                            .w(px(6.0))
+                                            .h(px(6.0))
+                                            .flex_shrink_0()
+                                            .rounded_full()
+                                            .bg(dot_color),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .whitespace_nowrap()
+                                            .text_ellipsis()
                                             .text_color(if is_active {
                                                 theme.foreground
                                             } else {

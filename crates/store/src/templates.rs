@@ -21,7 +21,7 @@ pub struct TemplateMeta {
     pub builtin: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredTemplate {
     pub meta: TemplateMeta,
     pub source: String,

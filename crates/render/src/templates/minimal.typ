@@ -17,7 +17,7 @@
     ),
   )
   set text(
-    font: resolve-font(style.font, ("Liberation Sans", "Inter", "Libertinus Serif")),
+    font: resolve-font(style.font, ("Atkinson Hyperlegible Next", "Libertinus Sans")),
     size: base-size,
     fill: luma(40),
   )
@@ -58,7 +58,7 @@
       text(size: 1.02em, weight: "semibold", fill: accent)[#data.title]
     }
     #if all-chips.len() > 0 {
-      v(0.36em * sp)
+      v(0.50em * sp)
       render-contact-block(
         all-chips,
         sep: "  ·  ",
@@ -66,7 +66,7 @@
         text-size: 0.87em,
         text-fill: luma(95),
         align-mode: left,
-        line-gap: 0.14em * sp,
+        line-gap: 0.36em * sp,
       )
     }
   ]

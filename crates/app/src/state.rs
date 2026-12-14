@@ -54,6 +54,21 @@ impl McpAgentStatus {
     }
 }
 
+/// Spectrum-sorted default resume accent colors: rich, dignified editorial tones (dark enough
+/// for crisp contrast on white paper, clearly chromatic without being neon), ordered
+/// Red -> Rust -> Bronze -> Forest -> Teal -> Navy -> Indigo -> Plum -> Slate.
+pub const DEFAULT_ACCENT_PALETTE: &[&str] = &[
+    "#8f1d2c", // Deep Crimson
+    "#9a3e1c", // Burnt Sienna
+    "#8c6216", // Rich Bronze
+    "#1f704c", // Forest Emerald
+    "#12767d", // Deep Teal
+    "#1d4d85", // Classic Navy
+    "#3d3994", // Deep Indigo
+    "#6e2b7a", // Rich Plum
+    "#3f444d", // Slate Charcoal
+];
+
 /// Shared single-owner application state accessed by both the GPUI workbench and the embedded `IpcServer`.
 pub struct AppState {
     pub workspace: Workspace,
@@ -62,6 +77,8 @@ pub struct AppState {
     pub engine: RenderEngine,
     pub activity_log: Vec<ActivityEvent>,
     pub mcp_status: Option<McpAgentStatus>,
+    pub accent_palette: Vec<String>,
+    accent_palette_path: PathBuf,
     pub version: u64,
 }
 
@@ -73,6 +90,11 @@ impl AppState {
             seed_sample_workspace(&mut workspace);
             let _ = store.save_workspace(&workspace);
         }
+        let accent_palette_path = templates_dir
+            .parent()
+            .unwrap_or(&templates_dir)
+            .join("accent_colors.json");
+        let accent_palette = load_accent_palette(&accent_palette_path);
         let template_store = TemplateStore::new(templates_dir);
         let engine = RenderEngine::new(Some(template_store.clone()));
         Ok(Self {
@@ -82,8 +104,47 @@ impl AppState {
             engine,
             activity_log: Vec::new(),
             mcp_status: None,
+            accent_palette,
+            accent_palette_path,
             version: 1,
         })
+    }
+
+    pub fn add_accent_color(&mut self, hex: String) {
+        let norm = normalize_hex_color(&hex);
+        if let Some(clean) = norm {
+            if !self
+                .accent_palette
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(&clean))
+            {
+                self.accent_palette.push(clean);
+                save_accent_palette(&self.accent_palette_path, &self.accent_palette);
+                self.version += 1;
+            }
+        }
+    }
+
+    pub fn remove_accent_color(&mut self, hex: &str) {
+        if self.accent_palette.len() <= 1 {
+            return;
+        }
+        let before = self.accent_palette.len();
+        self.accent_palette
+            .retain(|c| !c.eq_ignore_ascii_case(hex));
+        if self.accent_palette.len() != before {
+            save_accent_palette(&self.accent_palette_path, &self.accent_palette);
+            self.version += 1;
+        }
+    }
+
+    pub fn reset_accent_palette(&mut self) {
+        self.accent_palette = DEFAULT_ACCENT_PALETTE
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        save_accent_palette(&self.accent_palette_path, &self.accent_palette);
+        self.version += 1;
     }
 
     pub fn apply_action(&mut self, action: Action) -> Result<ApplyOutcome, CoreError> {
@@ -553,4 +614,40 @@ pub fn sample_showcase_data() -> (Master, Job) {
         .cloned()
         .unwrap_or_else(|| Job::new("frontend-engineer", Posting::default()));
     (ws.master, job)
+}
+
+fn normalize_hex_color(raw: &str) -> Option<String> {
+    let s = raw.trim().trim_start_matches('#');
+    if s.len() == 6 && s.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(format!("#{}", s.to_ascii_lowercase()))
+    } else {
+        None
+    }
+}
+
+fn load_accent_palette(path: &std::path::Path) -> Vec<String> {
+    if let Ok(raw) = std::fs::read_to_string(path) {
+        if let Ok(list) = serde_json::from_str::<Vec<String>>(&raw) {
+            let cleaned: Vec<String> = list
+                .into_iter()
+                .filter_map(|s| normalize_hex_color(&s))
+                .collect();
+            if !cleaned.is_empty() {
+                return cleaned;
+            }
+        }
+    }
+    DEFAULT_ACCENT_PALETTE
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+fn save_accent_palette(path: &std::path::Path, palette: &[String]) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(palette) {
+        let _ = std::fs::write(path, json);
+    }
 }

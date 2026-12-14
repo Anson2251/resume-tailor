@@ -1,5 +1,8 @@
 use crate::icons::{fluent_icon, FluentIcon};
-use crate::panels::dialogs::{open_apply_to_master_dialog, open_use_master_dialog};
+use crate::panels::dialogs::{
+    open_apply_to_master_dialog, open_confirm_delete_dialog, open_new_custom_section_dialog,
+    open_rename_custom_section_dialog, open_use_master_dialog,
+};
 use crate::state::{McpFocusTarget, SharedAppState};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
@@ -11,12 +14,20 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use resume_tailor_core::{
     generate_slug_id, resolve_resume, Action, BuiltinSection, ContactCustomField, CustomItem,
-    Education, Experience, Flow, MovePosition, NewItem, Project, Scope, SectionId, SectionPatch,
+    Education, Experience, MovePosition, NewItem, Project, Scope, SectionId, SectionPatch,
     SkillGroup, Status, TemplateProvenance, ValueSource, MAX_CONTACT_CUSTOM_FIELDS,
 };
 use resume_tailor_store::TemplateKind;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowSticky {
+    None,
+    Header(usize),
+    Item(usize),
+}
 
 #[derive(Clone)]
 enum FormRow {
@@ -38,12 +49,6 @@ enum FormRow {
 struct DragItem {
     section_id: SectionId,
     item_id: String,
-    label: String,
-}
-
-#[derive(Clone)]
-struct DragSection {
-    section_id: SectionId,
     label: String,
 }
 
@@ -82,8 +87,12 @@ pub struct DocumentEditorPanel {
     textareas: HashMap<String, Entity<TextareaState>>,
     list_state: ListState,
     last_row_keys: Vec<String>,
+    row_sticky_map: Rc<RefCell<Vec<RowSticky>>>,
+    sticky_section: Rc<Cell<Option<usize>>>,
     pending_reveal_row_key: Option<String>,
     pending_scroll_exact: bool,
+    pending_reveal_defer: bool,
+    pending_focus_input_key: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -99,6 +108,26 @@ impl DocumentEditorPanel {
             Scope::Pulse { pulse } => format!("Pulse: {pulse}"),
             Scope::Job { pulse, handle } => format!("{pulse} / {handle}"),
         };
+        let row_sticky_map = Rc::new(RefCell::new(Vec::new()));
+        let sticky_section = Rc::new(Cell::new(None));
+        let list_state = ListState::new(0, ListAlignment::Top, px(360.0));
+        list_state.set_scroll_handler(cx.listener(|this, ev: &ListScrollEvent, _, cx| {
+            // Do NOT call `this.list_state.logical_scroll_top()` here — GPUI holds a mutable
+            // borrow on `ListState`'s internal `RefCell` while invoking the scroll handler.
+            let top_kind = this
+                .row_sticky_map
+                .borrow()
+                .get(ev.visible_range.start)
+                .copied();
+            let needs_notify = match top_kind {
+                Some(RowSticky::Item(s_idx)) => this.sticky_section.get() != Some(s_idx),
+                Some(RowSticky::Header(_)) => true,
+                Some(RowSticky::None) | None => this.sticky_section.get().is_some(),
+            };
+            if needs_notify {
+                cx.notify();
+            }
+        }));
         let mut this = Self {
             focus_handle: cx.focus_handle(),
             state,
@@ -108,14 +137,28 @@ impl DocumentEditorPanel {
             synced_version: 0,
             inputs: HashMap::new(),
             textareas: HashMap::new(),
-            list_state: ListState::new(0, ListAlignment::Top, px(360.0)),
+            list_state,
             last_row_keys: Vec::new(),
+            row_sticky_map,
+            sticky_section,
             pending_reveal_row_key: None,
             pending_scroll_exact: false,
+            pending_reveal_defer: false,
+            pending_focus_input_key: None,
             _subs: Vec::new(),
         };
         this.ensure_inputs_synced(window, cx);
         this
+    }
+
+    fn compute_sticky_section(&self) -> Option<usize> {
+        let top = self.list_state.logical_scroll_top();
+        let map = self.row_sticky_map.borrow();
+        match map.get(top.item_ix).copied()? {
+            RowSticky::Item(s_idx) => Some(s_idx),
+            RowSticky::Header(s_idx) if top.offset_in_item > px(2.0) => Some(s_idx),
+            _ => None,
+        }
     }
 
     /// Scroll the virtualized form directly to a specific item or section (used by Follow LLM).
@@ -793,6 +836,74 @@ impl Render for DocumentEditorPanel {
                                     cx.notify();
                                 }
                             })),
+                    )
+                    .child(
+                        Button::new("btn-export-job-archive")
+                            .ghost()
+                            .small()
+                            .tooltip("Export Job Archive (.rtjob.json)")
+                            .child(fluent_icon(
+                                FluentIcon::ArrowUpload,
+                                theme.secondary_foreground,
+                            ))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let Scope::Job { pulse, handle } = this.scope.clone() else {
+                                    return;
+                                };
+                                let default_dir = {
+                                    let guard = this.state.lock().unwrap();
+                                    guard.store.root().to_path_buf()
+                                };
+                                let suggested = format!("{handle}.rtjob.json");
+                                let rx = cx.prompt_for_new_path(&default_dir, Some(&suggested));
+                                let state = this.state.clone();
+                                cx.spawn(async move |view, cx| {
+                                    let Ok(Ok(Some(dest_path))) = rx.await else {
+                                        return;
+                                    };
+                                    let export_res = {
+                                        let guard = state.lock().unwrap();
+                                        resume_tailor_store::export_job_archive(
+                                            &guard.workspace,
+                                            &guard.store,
+                                            Some(&guard.template_store),
+                                            &pulse,
+                                            &handle,
+                                        )
+                                    };
+                                    let write_res = match export_res {
+                                        Ok(archive) => {
+                                            let path_clone = dest_path.clone();
+                                            cx.background_executor()
+                                                .spawn(async move {
+                                                    resume_tailor_store::write_job_archive(
+                                                        &archive,
+                                                        &path_clone,
+                                                    )
+                                                })
+                                                .await
+                                        }
+                                        Err(e) => Err(e),
+                                    };
+                                    let _ = view.update(cx, |this, cx| {
+                                        match write_res {
+                                            Ok(()) => {
+                                                this.status_msg = Some(format!(
+                                                    "Exported job archive to {}",
+                                                    dest_path.display()
+                                                ));
+                                            }
+                                            Err(e) => {
+                                                this.status_msg = Some(format!(
+                                                    "Export job archive failed: {e}"
+                                                ));
+                                            }
+                                        }
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
+                            })),
                     ),
             );
         }
@@ -829,6 +940,16 @@ impl Render for DocumentEditorPanel {
         }
         rows.push(FormRow::AddCustomSection);
 
+        {
+            let mut map = self.row_sticky_map.borrow_mut();
+            map.clear();
+            map.extend(rows.iter().map(|r| match r {
+                FormRow::SectionHeader { section_index } => RowSticky::Header(*section_index),
+                FormRow::Item { section_index, .. } => RowSticky::Item(*section_index),
+                _ => RowSticky::None,
+            }));
+        }
+
         let new_keys: Vec<String> = rows
             .iter()
             .map(|r| match r {
@@ -845,6 +966,7 @@ impl Render for DocumentEditorPanel {
             })
             .collect();
 
+        let mut did_splice = false;
         if new_keys != self.last_row_keys {
             let old_len = self.last_row_keys.len();
             let new_len = new_keys.len();
@@ -863,22 +985,47 @@ impl Render for DocumentEditorPanel {
             let inserted = new_len - prefix - suffix;
             self.list_state.splice(prefix..old_end, inserted);
             self.last_row_keys = new_keys;
+            did_splice = true;
         }
 
-        if let Some(target_key) = self.pending_reveal_row_key.take() {
-            let exact = std::mem::take(&mut self.pending_scroll_exact);
-            if let Some(ix) = self
-                .last_row_keys
-                .iter()
-                .position(|k| k == &target_key)
-            {
-                if exact {
-                    self.list_state.scroll_to(ListOffset {
-                        item_ix: ix,
-                        offset_in_item: px(0.0),
-                    });
-                } else {
-                    self.list_state.scroll_to_reveal_item(ix);
+        if self.pending_reveal_defer || (did_splice && self.pending_reveal_row_key.is_some()) {
+            self.pending_reveal_defer = false;
+            let weak = cx.entity().downgrade();
+            window.on_next_frame(move |_, cx| {
+                let _ = weak.update(cx, |_, cx| cx.notify());
+            });
+        } else {
+            if let Some(target_key) = self.pending_reveal_row_key.take() {
+                let exact = std::mem::take(&mut self.pending_scroll_exact);
+                let is_item = target_key.starts_with("item:");
+                if let Some(ix) = self
+                    .last_row_keys
+                    .iter()
+                    .position(|k| k == &target_key)
+                {
+                    if exact {
+                        self.list_state.scroll_to(ListOffset {
+                            item_ix: ix,
+                            offset_in_item: px(0.0),
+                        });
+                        if is_item {
+                            // Leave room above the entry so the sticky section header doesn't overlap it.
+                            self.list_state.scroll_by(px(-72.0));
+                        }
+                    } else {
+                        self.list_state.scroll_to_reveal_item(ix);
+                        if is_item {
+                            let top = self.list_state.logical_scroll_top();
+                            if top.item_ix == ix && top.offset_in_item <= px(2.0) {
+                                self.list_state.scroll_by(px(-72.0));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(focus_key) = self.pending_focus_input_key.take() {
+                if let Some(inp) = self.inputs.get(&focus_key) {
+                    inp.update(cx, |s, cx| s.focus(window, cx));
                 }
             }
         }
@@ -953,6 +1100,7 @@ impl Render for DocumentEditorPanel {
         let accent_fg = theme.primary_foreground;
 
         let rows_rc = Rc::new(rows);
+        let eff_for_list = eff_rc.clone();
         let weak_self = cx.entity().downgrade();
         let virtual_form = list(self.list_state.clone(), move |ix, _window, cx| {
             let Some(view) = weak_self.upgrade() else {
@@ -966,7 +1114,7 @@ impl Render for DocumentEditorPanel {
                 .as_ref()
                 .filter(|(hk, _)| row_keys_rc.get(ix).map(String::as_str) == Some(hk.as_str()))
                 .map(|(_, badge)| badge.clone());
-            let row_el = view.update(cx, |this, cx| this.render_form_row(row, &eff_rc, cx));
+            let row_el = view.update(cx, |this, cx| this.render_form_row(row, &eff_for_list, cx));
             div()
                 .w_full()
                 .px_4()
@@ -1001,6 +1149,31 @@ impl Render for DocumentEditorPanel {
         .flex_1()
         .w_full();
 
+        let active_sticky = self
+            .compute_sticky_section()
+            .filter(|&idx| idx < eff_rc.sections.len());
+        self.sticky_section.set(active_sticky);
+        let sticky_overlay = active_sticky.map(|s_idx| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bg(theme.background)
+                .border_b_1()
+                .border_color(theme.border)
+                .shadow_xs()
+                .px_4()
+                .py_2()
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .max_w(px(760.0))
+                        .child(self.render_section_header(s_idx, &eff_rc, "sticky-sec", cx)),
+                )
+        });
+
         div()
             .id("editor-panel-root")
             .size_full()
@@ -1016,12 +1189,354 @@ impl Render for DocumentEditorPanel {
                     .min_h_0()
                     .w_full()
                     .child(virtual_form.size_full())
+                    .when_some(sticky_overlay, |d, overlay| d.child(overlay))
                     .child(Scrollbar::vertical(&self.list_state)),
             )
     }
 }
 
 impl DocumentEditorPanel {
+    fn render_section_header(
+        &self,
+        s_idx: usize,
+        eff: &resume_tailor_core::EffectiveResume,
+        id_prefix: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let Some(sec) = eff.sections.get(s_idx) else {
+            return div().into_any_element();
+        };
+        let shown_count = sec.items.iter().filter(|i| i.visible).count();
+        let total_count = sec.items.len();
+        let prev_sec = s_idx.checked_sub(1).map(|i| eff.sections[i].id.clone());
+        let next_sec = eff.sections.get(s_idx + 1).map(|s| s.id.clone());
+        let sec_id_up = sec.id.clone();
+        let sec_id_dn = sec.id.clone();
+        let sec_id_vis = sec.id.clone();
+        let sec_id_del = sec.id.clone();
+        let sec_id_add = sec.id.clone();
+        let sec_id_rename = sec.id.clone();
+        let sec_title_rename = sec.title.value.clone();
+        let scope_up = self.scope.clone();
+        let scope_dn = self.scope.clone();
+        let scope_sec_vis = self.scope.clone();
+        let scope_sec_rename = self.scope.clone();
+        let sec_visible = sec.visible.value;
+        let is_custom_sec = sec.id.as_builtin().is_none();
+
+        div()
+            .id(ElementId::Name(format!("{id_prefix}-card-{s_idx}").into()))
+            .px_4()
+            .py_2p5()
+            .rounded_xl()
+            .bg(theme.group_box)
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .min_w_0()
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_xs()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(theme.muted_foreground)
+                                    .child(sec.title.value.to_uppercase()),
+                            )
+                            .when(is_custom_sec, |d| {
+                                d.child(
+                                    div().flex_shrink_0().child(
+                                        Button::new(ElementId::Name(
+                                            format!("{id_prefix}-rename-{s_idx}").into(),
+                                        ))
+                                        .ghost()
+                                        .xsmall()
+                                        .tooltip("Rename section")
+                                        .child(fluent_icon(
+                                            FluentIcon::Edit,
+                                            theme.muted_foreground,
+                                        ))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let weak_self = cx.entity().downgrade();
+                                            open_rename_custom_section_dialog(
+                                                this.state.clone(),
+                                                scope_sec_rename.clone(),
+                                                sec_id_rename.clone(),
+                                                sec_title_rename.clone(),
+                                                window,
+                                                cx,
+                                                move |_, cx| {
+                                                    let _ = weak_self.update(cx, |_, cx| {
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            );
+                                        })),
+                                    ),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(format!("{shown_count}/{total_count}")),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .gap_1p5()
+                            .child(
+                                Switch::new(ElementId::Name(
+                                    format!("{id_prefix}-vis-{s_idx}").into(),
+                                ))
+                                .small()
+                                .checked(sec_visible)
+                                .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                    let mut guard = this.state.lock().unwrap();
+                                    let _ = guard.apply_action(Action::SetSectionSettings {
+                                        scope: scope_sec_vis.clone(),
+                                        section_id: sec_id_vis.clone(),
+                                        patch: SectionPatch {
+                                            visible: Some(*checked),
+                                            ..Default::default()
+                                        },
+                                    });
+                                    cx.notify();
+                                })),
+                            )
+                            .child({
+                                let can_up = prev_sec.is_some();
+                                div()
+                                    .id(ElementId::Name(format!("{id_prefix}-up-{s_idx}").into()))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(theme.secondary)
+                                    .text_xs()
+                                    .when(can_up, |d| d.cursor_pointer())
+                                    .when(!can_up, |d| d.opacity(0.35).cursor_default())
+                                    .child(fluent_icon(
+                                        FluentIcon::ArrowUp,
+                                        if can_up {
+                                            theme.secondary_foreground
+                                        } else {
+                                            theme.muted_foreground
+                                        },
+                                    ))
+                                    .when_some(prev_sec, |d, prev_id| {
+                                        d.on_click(cx.listener(move |this, _, _, cx| {
+                                            let mut guard = this.state.lock().unwrap();
+                                            let _ = guard.apply_action(Action::MoveSection {
+                                                scope: scope_up.clone(),
+                                                section_id: sec_id_up.clone(),
+                                                position: MovePosition::Before(prev_id.clone()),
+                                            });
+                                            cx.notify();
+                                        }))
+                                    })
+                            })
+                            .child({
+                                let can_dn = next_sec.is_some();
+                                div()
+                                    .id(ElementId::Name(format!("{id_prefix}-dn-{s_idx}").into()))
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_sm()
+                                    .bg(theme.secondary)
+                                    .text_xs()
+                                    .when(can_dn, |d| d.cursor_pointer())
+                                    .when(!can_dn, |d| d.opacity(0.35).cursor_default())
+                                    .child(fluent_icon(
+                                        FluentIcon::ArrowDown,
+                                        if can_dn {
+                                            theme.secondary_foreground
+                                        } else {
+                                            theme.muted_foreground
+                                        },
+                                    ))
+                                    .when_some(next_sec, |d, next_id| {
+                                        d.on_click(cx.listener(move |this, _, _, cx| {
+                                            let mut guard = this.state.lock().unwrap();
+                                            let _ = guard.apply_action(Action::MoveSection {
+                                                scope: scope_dn.clone(),
+                                                section_id: sec_id_dn.clone(),
+                                                position: MovePosition::After(next_id.clone()),
+                                            });
+                                            cx.notify();
+                                        }))
+                                    })
+                            })
+                            .child(
+                                Button::new(ElementId::Name(
+                                    format!("{id_prefix}-add-{s_idx}").into(),
+                                ))
+                                .primary()
+                                .xsmall()
+                                .tooltip("Add entry")
+                                .child(fluent_icon(FluentIcon::Add, theme.primary_foreground))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let mut guard = this.state.lock().unwrap();
+                                    let mut existing = HashSet::new();
+                                    for x in &guard.workspace.master.experience {
+                                        existing.insert(x.id.clone());
+                                    }
+                                    for x in &guard.workspace.master.projects {
+                                        existing.insert(x.id.clone());
+                                    }
+                                    for x in &guard.workspace.master.education {
+                                        existing.insert(x.id.clone());
+                                    }
+                                    for x in &guard.workspace.master.skills {
+                                        existing.insert(x.id.clone());
+                                    }
+                                    for cs in &guard.workspace.master.custom_sections {
+                                        for x in &cs.items {
+                                            existing.insert(x.id.clone());
+                                        }
+                                    }
+                                    let new_item = match sec_id_add.as_builtin() {
+                                        Some(BuiltinSection::Experience) => {
+                                            NewItem::Experience(Experience {
+                                                id: generate_slug_id("exp", &existing),
+                                                role: "New Role".into(),
+                                                company: "Company".into(),
+                                                location: String::new(),
+                                                start_date: String::new(),
+                                                end_date: String::new(),
+                                                current: false,
+                                                bullets: "- ".into(),
+                                            })
+                                        }
+                                        Some(BuiltinSection::Projects) => {
+                                            NewItem::Project(Project {
+                                                id: generate_slug_id("proj", &existing),
+                                                name: "New Project".into(),
+                                                link: String::new(),
+                                                tech: String::new(),
+                                                start_date: String::new(),
+                                                end_date: String::new(),
+                                                bullets: "- ".into(),
+                                            })
+                                        }
+                                        Some(BuiltinSection::Education) => {
+                                            NewItem::Education(Education {
+                                                id: generate_slug_id("edu", &existing),
+                                                school: "University".into(),
+                                                degree: String::new(),
+                                                field: String::new(),
+                                                start_date: String::new(),
+                                                end_date: String::new(),
+                                                gpa: String::new(),
+                                                details: String::new(),
+                                            })
+                                        }
+                                        Some(BuiltinSection::Skills) => {
+                                            NewItem::SkillGroup(SkillGroup {
+                                                id: generate_slug_id("sk", &existing),
+                                                category: "Category".into(),
+                                                items: String::new(),
+                                            })
+                                        }
+                                        _ => NewItem::Custom {
+                                            section_id: sec_id_add.clone(),
+                                            item: CustomItem {
+                                                id: generate_slug_id("custom", &existing),
+                                                heading: "New Entry".into(),
+                                                sub: String::new(),
+                                                dates: String::new(),
+                                                body: String::new(),
+                                            },
+                                        },
+                                    };
+                                    let first_field = match sec_id_add.as_builtin() {
+                                        Some(BuiltinSection::Experience) => "role",
+                                        Some(BuiltinSection::Projects) => "name",
+                                        Some(BuiltinSection::Education) => "school",
+                                        Some(BuiltinSection::Skills) => "category",
+                                        _ => "heading",
+                                    };
+                                    let new_id = new_item.id().to_string();
+                                    let _ = guard.apply_action(Action::AddItem {
+                                        item: new_item,
+                                        hidden_by_default: false,
+                                    });
+                                    drop(guard);
+                                    this.pending_reveal_row_key = Some(format!("item:{new_id}"));
+                                    this.pending_reveal_defer = true;
+                                    this.pending_focus_input_key =
+                                        Some(format!("item.{new_id}.{first_field}"));
+                                    cx.notify();
+                                })),
+                            )
+                            .when(is_custom_sec, |d| {
+                                let sec_title_del = sec.title.value.clone();
+                                d.child(
+                                    div()
+                                        .id(ElementId::Name(
+                                            format!("{id_prefix}-del-{s_idx}").into(),
+                                        ))
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_sm()
+                                        .bg(theme.danger.opacity(0.15))
+                                        .cursor_pointer()
+                                        .child(fluent_icon(FluentIcon::Delete, theme.danger))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let state = this.state.clone();
+                                            let sec_id_del = sec_id_del.clone();
+                                            let weak_self = cx.entity().downgrade();
+                                            open_confirm_delete_dialog(
+                                                "Delete Custom Section?",
+                                                format!(
+                                                    "Delete custom section \"{sec_title_del}\"?"
+                                                ),
+                                                "This will permanently remove the section and all of its entries across Master Resume and all jobs.",
+                                                "Delete Section",
+                                                window,
+                                                cx,
+                                                move |_, cx| {
+                                                    {
+                                                        let mut guard = state.lock().unwrap();
+                                                        let _ = guard.apply_action(
+                                                            Action::RemoveCustomSection {
+                                                                section_id: sec_id_del.clone(),
+                                                            },
+                                                        );
+                                                    }
+                                                    let _ = weak_self.update(cx, |_, cx| {
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            );
+                                        })),
+                                )
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_form_row(
         &self,
         row: &FormRow,
@@ -1086,7 +1601,7 @@ impl DocumentEditorPanel {
                                             FluentIcon::Add,
                                             theme.secondary_foreground,
                                         ))
-                                        .child("Add field")
+                                        .child("Field")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             {
                                                 let mut guard = this.state.lock().unwrap();
@@ -1142,31 +1657,64 @@ impl DocumentEditorPanel {
                                     FluentIcon::Dismiss,
                                     theme.muted_foreground,
                                 ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    {
-                                        let mut guard = this.state.lock().unwrap();
-                                        if idx
-                                            < guard
-                                                .workspace
-                                                .master
-                                                .contact
-                                                .custom_fields
-                                                .len()
-                                        {
-                                            guard
-                                                .workspace
-                                                .master
-                                                .contact
-                                                .custom_fields
-                                                .remove(idx);
-                                            guard.workspace.master.revision += 1;
-                                            let _ = guard
-                                                .store
-                                                .save_master(&guard.workspace.master);
-                                            guard.version += 1;
-                                        }
-                                    }
-                                    cx.notify();
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let state = this.state.clone();
+                                    let field_label = {
+                                        let guard = state.lock().unwrap();
+                                        guard
+                                            .workspace
+                                            .master
+                                            .contact
+                                            .custom_fields
+                                            .get(idx)
+                                            .map(|f| {
+                                                if !f.name.trim().is_empty() {
+                                                    f.name.clone()
+                                                } else if !f.value.trim().is_empty() {
+                                                    f.value.clone()
+                                                } else {
+                                                    format!("Field #{}", idx + 1)
+                                                }
+                                            })
+                                            .unwrap_or_else(|| format!("Field #{}", idx + 1))
+                                    };
+                                    let weak_self = cx.entity().downgrade();
+                                    open_confirm_delete_dialog(
+                                        "Remove Contact Field?",
+                                        format!("Remove custom contact field \"{field_label}\"?"),
+                                        "This removes the field from your Master Resume contact header. This cannot be undone.",
+                                        "Remove Field",
+                                        window,
+                                        cx,
+                                        move |_, cx| {
+                                            {
+                                                let mut guard = state.lock().unwrap();
+                                                if idx
+                                                    < guard
+                                                        .workspace
+                                                        .master
+                                                        .contact
+                                                        .custom_fields
+                                                        .len()
+                                                {
+                                                    guard
+                                                        .workspace
+                                                        .master
+                                                        .contact
+                                                        .custom_fields
+                                                        .remove(idx);
+                                                    guard.workspace.master.revision += 1;
+                                                    let _ = guard
+                                                        .store
+                                                        .save_master(&guard.workspace.master);
+                                                    guard.version += 1;
+                                                }
+                                            }
+                                            let _ = weak_self.update(cx, |_, cx| {
+                                                cx.notify();
+                                            });
+                                        },
+                                    );
                                 })),
                             ),
                     );
@@ -1252,6 +1800,9 @@ impl DocumentEditorPanel {
                     format!("tailored on {}", self.title_label)
                 };
                 div()
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
                     .flex()
                     .flex_col()
                     .gap_3()
@@ -1262,11 +1813,15 @@ impl DocumentEditorPanel {
                     .border_color(theme.primary.opacity(0.45))
                     .child(
                         div()
+                            .w_full()
+                            .min_w_0()
                             .flex()
                             .items_baseline()
                             .justify_between()
+                            .gap_2()
                             .child(
                                 div()
+                                    .flex_shrink_0()
                                     .text_xs()
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(theme.primary)
@@ -1274,6 +1829,12 @@ impl DocumentEditorPanel {
                             )
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_right()
                                     .text_xs()
                                     .text_color(theme.primary)
                                     .child(subtitle),
@@ -1295,356 +1856,7 @@ impl DocumentEditorPanel {
             }
 
             FormRow::SectionHeader { section_index } => {
-                let s_idx = *section_index;
-                let Some(sec) = eff.sections.get(s_idx) else {
-                    return div().into_any_element();
-                };
-                let shown_count = sec.items.iter().filter(|i| i.visible).count();
-                let total_count = sec.items.len();
-                let prev_sec = s_idx.checked_sub(1).map(|i| eff.sections[i].id.clone());
-                let next_sec = eff.sections.get(s_idx + 1).map(|s| s.id.clone());
-                let sec_id_up = sec.id.clone();
-                let sec_id_dn = sec.id.clone();
-                let sec_id_drop = sec.id.clone();
-                let sec_id_vis = sec.id.clone();
-                let sec_id_flow = sec.id.clone();
-                let sec_id_del = sec.id.clone();
-                let sec_id_add = sec.id.clone();
-                let scope_up = self.scope.clone();
-                let scope_dn = self.scope.clone();
-                let scope_drop_sec = self.scope.clone();
-                let scope_sec_vis = self.scope.clone();
-                let scope_sec_flow = self.scope.clone();
-                let sec_visible = sec.visible.value;
-                let next_flow = match sec.direction.value {
-                    Flow::Col => Flow::Row,
-                    Flow::Row => Flow::Col,
-                };
-                let is_custom_sec = sec.id.as_builtin().is_none();
-                let drag_sec_payload = DragSection {
-                    section_id: sec.id.clone(),
-                    label: sec.title.value.clone(),
-                };
-
-                div()
-                    .id(ElementId::Name(format!("sec-card-{s_idx}").into()))
-                    .px_4()
-                    .py_2p5()
-                    .rounded_xl()
-                    .bg(theme.group_box)
-                    .border_1()
-                    .border_color(theme.border)
-                    .drag_over::<DragSection>({
-                        let drag_border = theme.drag_border;
-                        move |style, _, _, _| style.border_t_2().border_color(drag_border)
-                    })
-                    .on_drop(cx.listener(move |this, drag: &DragSection, _, cx| {
-                        if drag.section_id != sec_id_drop {
-                            let mut guard = this.state.lock().unwrap();
-                            let _ = guard.apply_action(Action::MoveSection {
-                                scope: scope_drop_sec.clone(),
-                                section_id: drag.section_id.clone(),
-                                position: MovePosition::Before(sec_id_drop.clone()),
-                            });
-                            cx.notify();
-                        }
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        div()
-                                            .id(ElementId::Name(format!("sec-drag-{s_idx}").into()))
-                                            .px_1()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .cursor_grab()
-                                            .child(fluent_icon(
-                                                FluentIcon::ReorderDots,
-                                                theme.muted_foreground,
-                                            ))
-                                            .on_drag(drag_sec_payload, |drag, _, _, cx| {
-                                                let label = drag.label.clone();
-                                                cx.new(|_| DragGhost { label })
-                                            }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(theme.muted_foreground)
-                                            .child(sec.title.value.to_uppercase()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.muted_foreground)
-                                            .child(format!("{shown_count}/{total_count}")),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .child(
-                                        Switch::new(ElementId::Name(
-                                            format!("sec-vis-{s_idx}").into(),
-                                        ))
-                                        .small()
-                                        .checked(sec_visible)
-                                        .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                            let mut guard = this.state.lock().unwrap();
-                                            let _ = guard.apply_action(Action::SetSectionSettings {
-                                                scope: scope_sec_vis.clone(),
-                                                section_id: sec_id_vis.clone(),
-                                                patch: SectionPatch {
-                                                    visible: Some(*checked),
-                                                    ..Default::default()
-                                                },
-                                            });
-                                            cx.notify();
-                                        })),
-                                    )
-                                    .when(sec.id.as_builtin() != Some(BuiltinSection::Summary), |d| {
-                                        let is_two_col = sec.direction.value == Flow::Row;
-                                        d.child(
-                                            div()
-                                                .id(ElementId::Name(format!("sec-flow-{s_idx}").into()))
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(if is_two_col {
-                                                    theme.primary
-                                                } else {
-                                                    theme.secondary
-                                                })
-                                                .text_color(if is_two_col {
-                                                    theme.primary_foreground
-                                                } else {
-                                                    theme.secondary_foreground
-                                                })
-                                                .text_xs()
-                                                .cursor_pointer()
-                                                .child(if is_two_col { "2 Col" } else { "1 Col" })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let mut guard = this.state.lock().unwrap();
-                                                    let _ = guard.apply_action(
-                                                        Action::SetSectionSettings {
-                                                            scope: scope_sec_flow.clone(),
-                                                            section_id: sec_id_flow.clone(),
-                                                            patch: SectionPatch {
-                                                                direction: Some(next_flow),
-                                                                ..Default::default()
-                                                            },
-                                                        },
-                                                    );
-                                                    cx.notify();
-                                                })),
-                                        )
-                                    })
-                                    .when_some(prev_sec, |d, prev_id| {
-                                        d.child(
-                                            div()
-                                                .id(ElementId::Name(
-                                                    format!("sec-up-{s_idx}").into(),
-                                                ))
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(theme.secondary)
-                                                .text_xs()
-                                                .cursor_pointer()
-                                                .child(fluent_icon(
-                                                    FluentIcon::ArrowUp,
-                                                    theme.secondary_foreground,
-                                                ))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let mut guard = this.state.lock().unwrap();
-                                                    let _ = guard.apply_action(Action::MoveSection {
-                                                        scope: scope_up.clone(),
-                                                        section_id: sec_id_up.clone(),
-                                                        position: MovePosition::Before(
-                                                            prev_id.clone(),
-                                                        ),
-                                                    });
-                                                    cx.notify();
-                                                })),
-                                        )
-                                    })
-                                    .when_some(next_sec, |d, next_id| {
-                                        d.child(
-                                            div()
-                                                .id(ElementId::Name(
-                                                    format!("sec-dn-{s_idx}").into(),
-                                                ))
-                                                .px_2()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(theme.secondary)
-                                                .text_xs()
-                                                .cursor_pointer()
-                                                .child(fluent_icon(
-                                                    FluentIcon::ArrowDown,
-                                                    theme.secondary_foreground,
-                                                ))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let mut guard = this.state.lock().unwrap();
-                                                    let _ = guard.apply_action(Action::MoveSection {
-                                                        scope: scope_dn.clone(),
-                                                        section_id: sec_id_dn.clone(),
-                                                        position: MovePosition::After(
-                                                            next_id.clone(),
-                                                        ),
-                                                    });
-                                                    cx.notify();
-                                                })),
-                                        )
-                                    })
-                                    .child(
-                                        div()
-                                            .id(ElementId::Name(format!("sec-add-{s_idx}").into()))
-                                            .px_2()
-                                            .py_0p5()
-                                            .rounded_sm()
-                                            .bg(theme.primary)
-                                            .text_xs()
-                                            .text_color(theme.primary_foreground)
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .cursor_pointer()
-                                            .child(fluent_icon(
-                                                FluentIcon::Add,
-                                                theme.primary_foreground,
-                                            ))
-                                            .child("Add")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let mut guard = this.state.lock().unwrap();
-                                                let mut existing = HashSet::new();
-                                                for x in &guard.workspace.master.experience {
-                                                    existing.insert(x.id.clone());
-                                                }
-                                                for x in &guard.workspace.master.projects {
-                                                    existing.insert(x.id.clone());
-                                                }
-                                                for x in &guard.workspace.master.education {
-                                                    existing.insert(x.id.clone());
-                                                }
-                                                for x in &guard.workspace.master.skills {
-                                                    existing.insert(x.id.clone());
-                                                }
-                                                for cs in &guard.workspace.master.custom_sections {
-                                                    for x in &cs.items {
-                                                        existing.insert(x.id.clone());
-                                                    }
-                                                }
-                                                let new_item = match sec_id_add.as_builtin() {
-                                                    Some(BuiltinSection::Experience) => {
-                                                        NewItem::Experience(Experience {
-                                                            id: generate_slug_id("exp", &existing),
-                                                            role: "New Role".into(),
-                                                            company: "Company".into(),
-                                                            location: String::new(),
-                                                            start_date: String::new(),
-                                                            end_date: String::new(),
-                                                            current: false,
-                                                            bullets: "- ".into(),
-                                                        })
-                                                    }
-                                                    Some(BuiltinSection::Projects) => {
-                                                        NewItem::Project(Project {
-                                                            id: generate_slug_id("proj", &existing),
-                                                            name: "New Project".into(),
-                                                            link: String::new(),
-                                                            tech: String::new(),
-                                                            start_date: String::new(),
-                                                            end_date: String::new(),
-                                                            bullets: "- ".into(),
-                                                        })
-                                                    }
-                                                    Some(BuiltinSection::Education) => {
-                                                        NewItem::Education(Education {
-                                                            id: generate_slug_id("edu", &existing),
-                                                            school: "University".into(),
-                                                            degree: String::new(),
-                                                            field: String::new(),
-                                                            start_date: String::new(),
-                                                            end_date: String::new(),
-                                                            gpa: String::new(),
-                                                            details: String::new(),
-                                                        })
-                                                    }
-                                                    Some(BuiltinSection::Skills) => {
-                                                        NewItem::SkillGroup(SkillGroup {
-                                                            id: generate_slug_id("sk", &existing),
-                                                            category: "Category".into(),
-                                                            items: String::new(),
-                                                        })
-                                                    }
-                                                    _ => NewItem::Custom {
-                                                        section_id: sec_id_add.clone(),
-                                                        item: CustomItem {
-                                                            id: generate_slug_id(
-                                                                "custom", &existing,
-                                                            ),
-                                                            heading: "New Entry".into(),
-                                                            sub: String::new(),
-                                                            dates: String::new(),
-                                                            body: String::new(),
-                                                        },
-                                                    },
-                                                };
-                                                let new_id = new_item.id().to_string();
-                                                let _ = guard.apply_action(Action::AddItem {
-                                                    item: new_item,
-                                                    hidden_by_default: false,
-                                                });
-                                                drop(guard);
-                                                this.pending_reveal_row_key =
-                                                    Some(format!("item:{new_id}"));
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .when(is_custom_sec, |d| {
-                                        d.child(
-                                            div()
-                                                .id(ElementId::Name(
-                                                    format!("sec-del-{s_idx}").into(),
-                                                ))
-                                                .px_1p5()
-                                                .py_0p5()
-                                                .rounded_sm()
-                                                .bg(theme.danger.opacity(0.15))
-                                                .cursor_pointer()
-                                                .child(fluent_icon(
-                                                    FluentIcon::Delete,
-                                                    theme.danger,
-                                                ))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let mut guard = this.state.lock().unwrap();
-                                                    let _ = guard.apply_action(
-                                                        Action::RemoveCustomSection {
-                                                            section_id: sec_id_del.clone(),
-                                                        },
-                                                    );
-                                                    cx.notify();
-                                                })),
-                                        )
-                                    }),
-                            ),
-                    )
-                    .into_any_element()
+                self.render_section_header(*section_index, eff, "sec", cx)
             }
 
             FormRow::Item {
@@ -1818,21 +2030,27 @@ impl DocumentEditorPanel {
                             })),
                         )
                     })
-                    .when_some(prev_item, |d, prev_id| {
-                        d.child(
-                            div()
-                                .id(ElementId::Name(format!("it-up-{s_idx}-{i_idx}").into()))
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_sm()
-                                .bg(theme.secondary)
-                                .text_xs()
-                                .cursor_pointer()
-                                .child(fluent_icon(
-                                    FluentIcon::ArrowUp,
-                                    theme.secondary_foreground,
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                    .child({
+                        let can_up = prev_item.is_some();
+                        div()
+                            .id(ElementId::Name(format!("it-up-{s_idx}-{i_idx}").into()))
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(theme.secondary)
+                            .text_xs()
+                            .when(can_up, |d| d.cursor_pointer())
+                            .when(!can_up, |d| d.opacity(0.35).cursor_default())
+                            .child(fluent_icon(
+                                FluentIcon::ArrowUp,
+                                if can_up {
+                                    theme.secondary_foreground
+                                } else {
+                                    theme.muted_foreground
+                                },
+                            ))
+                            .when_some(prev_item, |d, prev_id| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
                                     let mut guard = this.state.lock().unwrap();
                                     let _ = guard.apply_action(Action::MoveItem {
                                         scope: scope_up_it.clone(),
@@ -1840,24 +2058,30 @@ impl DocumentEditorPanel {
                                         position: MovePosition::Before(prev_id.clone()),
                                     });
                                     cx.notify();
-                                })),
-                        )
+                                }))
+                            })
                     })
-                    .when_some(next_item, |d, next_id| {
-                        d.child(
-                            div()
-                                .id(ElementId::Name(format!("it-dn-{s_idx}-{i_idx}").into()))
-                                .px_1p5()
-                                .py_0p5()
-                                .rounded_sm()
-                                .bg(theme.secondary)
-                                .text_xs()
-                                .cursor_pointer()
-                                .child(fluent_icon(
-                                    FluentIcon::ArrowDown,
-                                    theme.secondary_foreground,
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                    .child({
+                        let can_dn = next_item.is_some();
+                        div()
+                            .id(ElementId::Name(format!("it-dn-{s_idx}-{i_idx}").into()))
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_sm()
+                            .bg(theme.secondary)
+                            .text_xs()
+                            .when(can_dn, |d| d.cursor_pointer())
+                            .when(!can_dn, |d| d.opacity(0.35).cursor_default())
+                            .child(fluent_icon(
+                                FluentIcon::ArrowDown,
+                                if can_dn {
+                                    theme.secondary_foreground
+                                } else {
+                                    theme.muted_foreground
+                                },
+                            ))
+                            .when_some(next_item, |d, next_id| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
                                     let mut guard = this.state.lock().unwrap();
                                     let _ = guard.apply_action(Action::MoveItem {
                                         scope: scope_dn_it.clone(),
@@ -1865,8 +2089,8 @@ impl DocumentEditorPanel {
                                         position: MovePosition::After(next_id.clone()),
                                     });
                                     cx.notify();
-                                })),
-                        )
+                                }))
+                            })
                     })
                     .child(
                         Switch::new(ElementId::Name(format!("it-vis-{s_idx}-{i_idx}").into()))
@@ -1891,6 +2115,7 @@ impl DocumentEditorPanel {
                     );
 
                 if self.is_master() {
+                    let del_label = heading.clone();
                     item_controls = item_controls.child(
                         div()
                             .id(ElementId::Name(format!("it-del-{s_idx}-{i_idx}").into()))
@@ -1901,12 +2126,29 @@ impl DocumentEditorPanel {
                             .text_xs()
                             .cursor_pointer()
                             .child(fluent_icon(FluentIcon::Dismiss, theme.danger))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let mut guard = this.state.lock().unwrap();
-                                let _ = guard.apply_action(Action::RemoveItem {
-                                    item_id: id_del.clone(),
-                                });
-                                cx.notify();
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let state = this.state.clone();
+                                let id_del = id_del.clone();
+                                let weak_self = cx.entity().downgrade();
+                                open_confirm_delete_dialog(
+                                    "Delete Entry?",
+                                    format!("Delete \"{del_label}\"?"),
+                                    "This will permanently remove this entry from Master Resume and all jobs. This cannot be undone.",
+                                    "Delete Entry",
+                                    window,
+                                    cx,
+                                    move |_, cx| {
+                                        {
+                                            let mut guard = state.lock().unwrap();
+                                            let _ = guard.apply_action(Action::RemoveItem {
+                                                item_id: id_del.clone(),
+                                            });
+                                        }
+                                        let _ = weak_self.update(cx, |_, cx| {
+                                            cx.notify();
+                                        });
+                                    },
+                                );
                             })),
                     );
                 }
@@ -2238,23 +2480,14 @@ impl DocumentEditorPanel {
                 .text_color(theme.foreground)
                 .cursor_pointer()
                 .child(fluent_icon(FluentIcon::Add, theme.foreground))
-                .child("Add Custom Section")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    let mut guard = this.state.lock().unwrap();
-                    let existing: HashSet<String> = guard
-                        .workspace
-                        .master
-                        .custom_sections
-                        .iter()
-                        .map(|c| c.id.0.clone())
-                        .collect();
-                    let id = generate_slug_id("custom-section", &existing);
-                    let num = guard.workspace.master.custom_sections.len() + 1;
-                    let _ = guard.apply_action(Action::AddCustomSection {
-                        id: SectionId::custom(id),
-                        title: format!("Custom Section {num}"),
+                .child("Custom Section")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let weak_self = cx.entity().downgrade();
+                    open_new_custom_section_dialog(this.state.clone(), window, cx, move |_, cx| {
+                        let _ = weak_self.update(cx, |_, cx| {
+                            cx.notify();
+                        });
                     });
-                    cx.notify();
                 }))
                 .into_any_element(),
         }

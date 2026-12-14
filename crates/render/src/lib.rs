@@ -10,3 +10,4 @@ pub use engine::{CompiledPdf, CompiledPreview, FieldDiagnostic, RenderEngine};
 pub use error::{Diagnostic, RenderError};
 pub use markdown::{escape_typst_text, markdown_to_typst};
 pub use rasterizer::{MuPdfRasterizer, PageCrop, PdfRasterizer, RenderedPage, RenderedTile};
+pub use world::bundled_font_families;

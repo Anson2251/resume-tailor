@@ -1,4 +1,5 @@
 use crate::icons::{fluent_icon, FluentIcon};
+use crate::panels::dialogs::open_confirm_delete_dialog;
 use crate::previewer::{PreviewerEvent, TypstPreviewer, TypstRenderOutput, TypstSource};
 use crate::state::{sample_showcase_data, SharedAppState};
 use chrono::Utc;
@@ -75,7 +76,6 @@ impl TemplatesPanel {
             cx.new(|cx| InputState::new(window, cx).placeholder("Short description (optional)"));
         let code_input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .auto_grow(18, 48)
                 .placeholder("Paste Typst template code implementing #let render(data, style) = ...")
         });
 
@@ -503,19 +503,34 @@ impl Render for TemplatesPanel {
                     .child(fluent_icon(FluentIcon::Delete, theme.danger_foreground))
                     .child("Delete")
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        {
-                            let mut guard = this.state.lock().unwrap();
-                            let _ = guard.template_store.delete(&del_id);
-                            guard.version += 1;
-                        }
-                        this.load_selected(
-                            SelectedTemplate {
-                                id: "compact".into(),
-                                builtin: true,
-                                kind: TemplateKind::Resume,
-                            },
+                        let state = this.state.clone();
+                        let del_id = del_id.clone();
+                        let weak_self = cx.entity().downgrade();
+                        open_confirm_delete_dialog(
+                            "Delete Template?",
+                            format!("Delete custom template \"{del_id}\"?"),
+                            "Jobs referencing this template will fall back to the default template. This cannot be undone.",
+                            "Delete Template",
                             window,
                             cx,
+                            move |window, cx| {
+                                {
+                                    let mut guard = state.lock().unwrap();
+                                    let _ = guard.template_store.delete(&del_id);
+                                    guard.version += 1;
+                                }
+                                let _ = weak_self.update(cx, |view, cx| {
+                                    view.load_selected(
+                                        SelectedTemplate {
+                                            id: "compact".into(),
+                                            builtin: true,
+                                            kind: TemplateKind::Resume,
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            },
                         );
                     })),
             );
@@ -676,9 +691,10 @@ impl Render for TemplatesPanel {
                 .id("tpl-code-scroll")
                 .flex_1()
                 .min_h_0()
+                .w_full()
+                .overflow_hidden()
                 .p_3()
-                .child(Textarea::new(&self.code_input).disabled(is_builtin))
-                .overflow_y_scrollbar(),
+                .child(Textarea::new(&self.code_input).h_full().disabled(is_builtin)),
         );
 
         // 3. RIGHT COLUMN: General TypstPreviewer (pan, zoom, 50ms debounced background typst-render)

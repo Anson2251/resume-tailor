@@ -6,6 +6,7 @@ pub mod history;
 pub mod jd;
 pub mod letter;
 pub mod notes;
+pub mod outline;
 pub mod preview;
 pub mod templates;
 
@@ -16,5 +17,6 @@ pub use history::HistoryPanel;
 pub use jd::JdPanel;
 pub use letter::CoverLetterPanel;
 pub use notes::NotesPanel;
+pub use outline::{OutlineJump, OutlinePanel};
 pub use preview::{PdfPreviewPanel, PreviewTarget};
 pub use templates::TemplatesPanel;

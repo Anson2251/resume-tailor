@@ -7,7 +7,7 @@
 #let render(data, style) = letter-shell(
   data,
   style,
-  default-font: ("Liberation Sans", "Inter", "Libertinus Serif"),
+  default-font: ("Atkinson Hyperlegible Next", "Libertinus Sans"),
   header-align: left,
   variant: "minimal",
 )

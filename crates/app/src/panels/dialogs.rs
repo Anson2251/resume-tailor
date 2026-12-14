@@ -3,13 +3,21 @@ use chrono::Utc;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::{ActiveTheme, WindowExt as _};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::{ActiveTheme, IndexPath, Sizable, WindowExt as _};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use resume_tailor_core::{
-    compute_item_field_impact, generate_slug_id, Action, JdSource, JdSourceKind, Posting,
+    compute_item_field_impact, generate_slug_id, Action, BuiltinSection, ItemId, JdSource,
+    JdSourceKind, Posting, Scope, SectionId, SectionPatch,
+};
+use resume_tailor_store::{
+    apply_job_archive_import, AutoMatchKind, ImportEntryDecision, JobArchive, JobImportPlan,
+    JobImportReport,
 };
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Opens a modal dialog prompting for a new cycle (pulse) name.
@@ -543,6 +551,774 @@ pub fn open_use_master_dialog(
                         Button::new("confirm-use-master")
                             .danger()
                             .label("Use Master")
+                            .on_click(move |_, window, cx| commit_btn(window, cx)),
+                    ),
+            )
+    });
+}
+
+/// Opens a generic destructive confirmation dialog (e.g. delete job, pulse, or template).
+pub fn open_confirm_delete_dialog(
+    title: impl Into<SharedString>,
+    message: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+    confirm_label: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+    on_confirmed: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let title: SharedString = title.into();
+    let message: SharedString = message.into();
+    let detail: SharedString = detail.into();
+    let confirm_label: SharedString = confirm_label.into();
+    let on_confirmed = Rc::new(on_confirmed);
+
+    let commit: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |window: &mut Window, cx: &mut App| {
+        window.close_dialog(cx);
+        on_confirmed(window, cx);
+    });
+
+    let commit_ok = commit.clone();
+    window.open_dialog(cx, move |dialog, _window, cx| {
+        let theme = cx.theme().clone();
+        let commit_btn = commit_ok.clone();
+        let commit_confirm = commit_ok.clone();
+        let msg = message.clone();
+        let det = detail.clone();
+        let confirm_lbl = confirm_label.clone();
+        dialog
+            .title(title.clone())
+            .w(px(420.0))
+            .child(
+                div()
+                    .py_2()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .text_sm()
+                    .text_color(theme.foreground)
+                    .child(msg)
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(det),
+                    ),
+            )
+            .on_ok(move |_, window, cx| {
+                commit_confirm(window, cx);
+                true
+            })
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("cancel-confirm-delete")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("confirm-delete-action")
+                            .danger()
+                            .label(confirm_lbl)
+                            .on_click(move |_, window, cx| commit_btn(window, cx)),
+                    ),
+            )
+    });
+}
+
+/// Opens a modal dialog prompting for a new custom section name.
+pub fn open_new_custom_section_dialog(
+    state: SharedAppState,
+    window: &mut Window,
+    cx: &mut App,
+    on_created: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let default_title = {
+        let guard = state.lock().unwrap();
+        format!("Custom Section {}", guard.workspace.master.custom_sections.len() + 1)
+    };
+    let input = cx.new(|cx| {
+        InputState::new(window, cx).placeholder("e.g. Publications, Awards, Certifications")
+    });
+    let initial_focus = Cell::new(true);
+    let on_created = Rc::new(on_created);
+
+    let commit: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new({
+        let input = input.clone();
+        let state = state.clone();
+        let default_title = default_title.clone();
+        let on_created = on_created.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let raw = input.read(cx).value().trim().to_string();
+            let title = if raw.is_empty() {
+                default_title.clone()
+            } else {
+                raw
+            };
+            {
+                let mut guard = state.lock().unwrap();
+                let existing: HashSet<String> = guard
+                    .workspace
+                    .master
+                    .custom_sections
+                    .iter()
+                    .map(|c| c.id.0.clone())
+                    .collect();
+                let slug = generate_slug_id(&title, &existing);
+                let id = if slug.is_empty() {
+                    generate_slug_id("custom-section", &existing)
+                } else {
+                    slug
+                };
+                let _ = guard.apply_action(Action::AddCustomSection {
+                    id: SectionId::custom(id),
+                    title,
+                });
+            }
+            window.close_dialog(cx);
+            on_created(window, cx);
+        }
+    });
+
+    let commit_enter = commit.clone();
+    window
+        .subscribe(&input, cx, move |_, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                commit_enter(window, cx);
+            }
+        })
+        .detach();
+
+    let commit_ok = commit.clone();
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if initial_focus.replace(false) {
+            input.update(cx, |s, cx| s.focus(window, cx));
+        }
+        let commit_btn = commit_ok.clone();
+        let commit_confirm = commit_ok.clone();
+        dialog
+            .title("New Custom Section")
+            .w(px(400.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .py_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Section name"),
+                    )
+                    .child(Input::new(&input)),
+            )
+            .on_ok(move |_, window, cx| {
+                commit_confirm(window, cx);
+                true
+            })
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("cancel-new-custom-sec")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("create-new-custom-sec")
+                            .primary()
+                            .label("Create")
+                            .on_click(move |_, window, cx| commit_btn(window, cx)),
+                    ),
+            )
+    });
+}
+
+/// Opens a modal dialog to rename a custom section.
+pub fn open_rename_custom_section_dialog(
+    state: SharedAppState,
+    scope: Scope,
+    section_id: SectionId,
+    current_title: String,
+    window: &mut Window,
+    cx: &mut App,
+    on_renamed: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let input = cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(current_title.clone())
+            .placeholder("Section name")
+    });
+    let initial_focus = Cell::new(true);
+    let on_renamed = Rc::new(on_renamed);
+
+    let commit: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new({
+        let input = input.clone();
+        let state = state.clone();
+        let scope = scope.clone();
+        let section_id = section_id.clone();
+        let on_renamed = on_renamed.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let title = input.read(cx).value().trim().to_string();
+            if title.is_empty() {
+                return;
+            }
+            {
+                let mut guard = state.lock().unwrap();
+                let _ = guard.apply_action(Action::SetSectionSettings {
+                    scope: scope.clone(),
+                    section_id: section_id.clone(),
+                    patch: SectionPatch {
+                        title: Some(Some(title)),
+                        ..Default::default()
+                    },
+                });
+            }
+            window.close_dialog(cx);
+            on_renamed(window, cx);
+        }
+    });
+
+    let commit_enter = commit.clone();
+    window
+        .subscribe(&input, cx, move |_, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                commit_enter(window, cx);
+            }
+        })
+        .detach();
+
+    let commit_ok = commit.clone();
+    window.open_dialog(cx, move |dialog, window, cx| {
+        if initial_focus.replace(false) {
+            input.update(cx, |s, cx| s.focus(window, cx));
+        }
+        let commit_btn = commit_ok.clone();
+        let commit_confirm = commit_ok.clone();
+        dialog
+            .title("Rename Custom Section")
+            .w(px(400.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .py_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("Section name"),
+                    )
+                    .child(Input::new(&input)),
+            )
+            .on_ok(move |_, window, cx| {
+                commit_confirm(window, cx);
+                true
+            })
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("cancel-rename-custom-sec")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("save-rename-custom-sec")
+                            .primary()
+                            .label("Save")
+                            .on_click(move |_, window, cx| commit_btn(window, cx)),
+                    ),
+            )
+    });
+}
+
+const NEW_ENTRY_VALUE: &str = "__new__";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ReconcileOption {
+    value: String,
+    label: SharedString,
+}
+
+impl ReconcileOption {
+    fn new(value: impl Into<String>, label: impl Into<SharedString>) -> Self {
+        Self {
+            value: value.into(),
+            label: label.into(),
+        }
+    }
+}
+
+impl SelectItem for ReconcileOption {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.label.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.value
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return true;
+        }
+        self.label.to_lowercase().contains(&q)
+    }
+}
+
+fn section_badge_label(section_id: &SectionId) -> String {
+    match section_id.as_builtin() {
+        Some(BuiltinSection::Experience) => "Experience".into(),
+        Some(BuiltinSection::Education) => "Education".into(),
+        Some(BuiltinSection::Projects) => "Projects".into(),
+        Some(BuiltinSection::Skills) => "Skills".into(),
+        Some(BuiltinSection::Summary) => "Summary".into(),
+        None => format!("Custom: {}", section_id.as_str()),
+    }
+}
+
+struct JobImportReconcileBody {
+    job_title_line: String,
+    exact_count: usize,
+    same_heading_count: usize,
+    plan: JobImportPlan,
+    decisions: Vec<ImportEntryDecision>,
+    selects: Vec<Entity<SelectState<SearchableVec<ReconcileOption>>>>,
+    _subs: Vec<Subscription>,
+    error_msg: Option<String>,
+}
+
+impl JobImportReconcileBody {
+    fn new(
+        archive: &JobArchive,
+        plan: JobImportPlan,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let exact_count = plan
+            .auto_matched
+            .iter()
+            .filter(|m| m.kind == AutoMatchKind::Exact)
+            .count();
+        let same_heading_count = plan
+            .auto_matched
+            .iter()
+            .filter(|m| m.kind == AutoMatchKind::SameHeading)
+            .count();
+        let job_title_line = if archive.posting.company.is_empty() && archive.posting.role.is_empty()
+        {
+            archive.handle.clone()
+        } else if archive.posting.company.is_empty() {
+            format!("{} ({})", archive.posting.role, archive.handle)
+        } else if archive.posting.role.is_empty() {
+            format!("{} ({})", archive.posting.company, archive.handle)
+        } else {
+            format!(
+                "{} — {} ({})",
+                archive.posting.company, archive.posting.role, archive.handle
+            )
+        };
+
+        let decisions = vec![ImportEntryDecision::NewEntry; plan.unmatched.len()];
+        let mut selects = Vec::with_capacity(plan.unmatched.len());
+        let mut subs = Vec::with_capacity(plan.unmatched.len());
+
+        for (idx, entry) in plan.unmatched.iter().enumerate() {
+            let options = Self::options_for_row(&plan, &decisions, idx);
+            let sel = cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(options),
+                    Some(IndexPath::new(0)),
+                    window,
+                    cx,
+                )
+                .searchable(true)
+            });
+            let row_section = entry.section_id.clone();
+            let sub = cx.subscribe_in(
+                &sel,
+                window,
+                move |this: &mut Self,
+                      _,
+                      ev: &SelectEvent<SearchableVec<ReconcileOption>>,
+                      window,
+                      cx| {
+                    let SelectEvent::Confirm(Some(val)) = ev else {
+                        return;
+                    };
+                    this.decisions[idx] = if val == NEW_ENTRY_VALUE {
+                        ImportEntryDecision::NewEntry
+                    } else {
+                        ImportEntryDecision::MatchMaster(val.clone())
+                    };
+                    this.error_msg = None;
+                    this.refresh_section_selects(&row_section, idx, window, cx);
+                    cx.notify();
+                },
+            );
+            selects.push(sel);
+            subs.push(sub);
+        }
+
+        Self {
+            job_title_line,
+            exact_count,
+            same_heading_count,
+            plan,
+            decisions,
+            selects,
+            _subs: subs,
+            error_msg: None,
+        }
+    }
+
+    fn options_for_row(
+        plan: &JobImportPlan,
+        decisions: &[ImportEntryDecision],
+        row_idx: usize,
+    ) -> Vec<ReconcileOption> {
+        let entry = &plan.unmatched[row_idx];
+        let mut claimed_by_others: HashSet<&ItemId> = HashSet::new();
+        for (other_idx, other_entry) in plan.unmatched.iter().enumerate() {
+            if other_idx == row_idx || other_entry.section_id != entry.section_id {
+                continue;
+            }
+            if let ImportEntryDecision::MatchMaster(ref mid) = decisions[other_idx] {
+                claimed_by_others.insert(mid);
+            }
+        }
+
+        let mut opts = vec![ReconcileOption::new(
+            NEW_ENTRY_VALUE,
+            "New entry (add to master, hidden)",
+        )];
+        if let Some(cands) = plan.available_master_by_section.get(&entry.section_id) {
+            for cand in cands {
+                if claimed_by_others.contains(&cand.item_id) {
+                    continue;
+                }
+                let label = if cand.subtitle.is_empty() {
+                    cand.heading.clone()
+                } else {
+                    format!("{} — {}", cand.heading, cand.subtitle)
+                };
+                opts.push(ReconcileOption::new(cand.item_id.clone(), label));
+            }
+        }
+        opts
+    }
+
+    fn refresh_section_selects(
+        &mut self,
+        section_id: &SectionId,
+        changed_idx: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for other_idx in 0..self.plan.unmatched.len() {
+            if other_idx == changed_idx || &self.plan.unmatched[other_idx].section_id != section_id
+            {
+                continue;
+            }
+            let opts = Self::options_for_row(&self.plan, &self.decisions, other_idx);
+            let current_val = match &self.decisions[other_idx] {
+                ImportEntryDecision::NewEntry => NEW_ENTRY_VALUE.to_string(),
+                ImportEntryDecision::MatchMaster(id) => id.clone(),
+            };
+            self.selects[other_idx].update(cx, |sel, cx| {
+                sel.set_items(SearchableVec::new(opts), window, cx);
+                sel.set_selected_value(&current_val, window, cx);
+            });
+        }
+    }
+
+    fn decisions_map(&self) -> HashMap<(SectionId, String), ImportEntryDecision> {
+        self.plan
+            .unmatched
+            .iter()
+            .zip(self.decisions.iter())
+            .map(|(entry, dec)| {
+                (
+                    (entry.section_id.clone(), entry.archive_item_id.clone()),
+                    dec.clone(),
+                )
+            })
+            .collect()
+    }
+}
+
+impl Render for JobImportReconcileBody {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+
+        let mut rows = div().flex().flex_col();
+        for (idx, entry) in self.plan.unmatched.iter().enumerate() {
+            let badge = section_badge_label(&entry.section_id);
+            let mut left = div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .px(px(6.0))
+                                .py(px(1.0))
+                                .rounded(px(4.0))
+                                .bg(theme.muted)
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(badge),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.foreground)
+                                .child(if entry.heading.is_empty() {
+                                    "(Untitled entry)".to_string()
+                                } else {
+                                    entry.heading.clone()
+                                }),
+                        ),
+                );
+            if !entry.subtitle.is_empty() {
+                left = left.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(entry.subtitle.clone()),
+                );
+            }
+            if !entry.preview.is_empty() {
+                left = left.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(entry.preview.clone()),
+                );
+            }
+
+            rows = rows.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_2()
+                    .when(idx > 0, |d| d.border_t_1().border_color(theme.border))
+                    .child(left)
+                    .child(
+                        div()
+                            .w(px(280.0))
+                            .flex_shrink_0()
+                            .child(Select::new(&self.selects[idx]).small()),
+                    ),
+            );
+        }
+
+        let mut root = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .py_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .child(self.job_title_line.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!(
+                                "Auto-matched: {} exact, {} same heading (as override). {} unmatched entry(ies) need reconciliation.",
+                                self.exact_count,
+                                self.same_heading_count,
+                                self.plan.unmatched.len()
+                            )),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(px(6.0))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .px_3()
+                            .py(px(6.0))
+                            .bg(theme.muted)
+                            .border_b_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(div().flex_1().min_w_0().child("Imported Entry"))
+                            .child(
+                                div()
+                                    .w(px(280.0))
+                                    .flex_shrink_0()
+                                    .child("Match Master Entry / New"),
+                            ),
+                    )
+                    .child(div().max_h(px(360.0)).overflow_y_scrollbar().child(rows)),
+            );
+
+        if let Some(err) = &self.error_msg {
+            root = root.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.danger)
+                    .child(err.clone()),
+            );
+        }
+
+        root
+    }
+}
+
+/// Opens a two-column reconciliation modal when an imported job archive contains entries
+/// whose headings do not match any entry in the current Master Resume.
+#[allow(clippy::too_many_arguments)]
+pub fn open_job_import_reconcile_dialog(
+    state: SharedAppState,
+    archive: JobArchive,
+    plan: JobImportPlan,
+    target_pulse: String,
+    available_resume_templates: HashSet<String>,
+    available_letter_templates: HashSet<String>,
+    available_fonts: HashSet<String>,
+    window: &mut Window,
+    cx: &mut App,
+    on_imported: impl Fn(JobImportReport, &mut Window, &mut App) + 'static,
+) {
+    let body = cx.new(|cx| JobImportReconcileBody::new(&archive, plan.clone(), window, cx));
+    let on_imported = Rc::new(on_imported);
+
+    let commit: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new({
+        let state = state.clone();
+        let body = body.clone();
+        let archive = archive.clone();
+        let plan = plan.clone();
+        let target_pulse = target_pulse.clone();
+        let available_resume_templates = available_resume_templates.clone();
+        let available_letter_templates = available_letter_templates.clone();
+        let available_fonts = available_fonts.clone();
+        let on_imported = on_imported.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let decisions = body.read(cx).decisions_map();
+            let result = {
+                let mut guard = state.lock().unwrap();
+                let store = guard.store.clone();
+                let res = apply_job_archive_import(
+                    &mut guard.workspace,
+                    &store,
+                    &archive,
+                    &plan,
+                    &target_pulse,
+                    &decisions,
+                    &available_resume_templates,
+                    &available_letter_templates,
+                    &available_fonts,
+                );
+                if let Ok(ref report) = res {
+                    guard.version += 1;
+                    let summary = format!(
+                        "Imported job {}/{} ({} exact, {} override, {} new)",
+                        report.pulse,
+                        report.handle,
+                        report.exact_matches,
+                        report.overridden_matches,
+                        report.new_master_entries
+                    );
+                    guard.activity_log.push(resume_tailor_mcp::ActivityEvent {
+                        tool: "import_job_archive".into(),
+                        summary,
+                        ok: true,
+                        arguments: None,
+                        error: None,
+                    });
+                }
+                res
+            };
+            match result {
+                Ok(report) => {
+                    window.close_dialog(cx);
+                    on_imported(report, window, cx);
+                }
+                Err(e) => {
+                    body.update(cx, |b, cx| {
+                        b.error_msg = Some(e.to_string());
+                        cx.notify();
+                    });
+                }
+            }
+        }
+    });
+
+    let commit_ok = commit.clone();
+    window.open_dialog(cx, move |dialog, _window, _cx| {
+        let commit_btn = commit_ok.clone();
+        let commit_confirm = commit_ok.clone();
+        dialog
+            .title("Reconcile Imported Job Entries")
+            .w(px(740.0))
+            .child(body.clone())
+            .on_ok(move |_, window, cx| {
+                commit_confirm(window, cx);
+                false
+            })
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("cancel-job-import")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("confirm-job-import")
+                            .primary()
+                            .label("Import Job")
                             .on_click(move |_, window, cx| commit_btn(window, cx)),
                     ),
             )

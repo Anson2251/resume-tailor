@@ -7,7 +7,7 @@
 #let render(data, style) = letter-shell(
   data,
   style,
-  default-font: ("New Computer Modern", "Libertinus Serif"),
+  default-font: ("Libertinus Serif", "New Computer Modern"),
   header-align: center,
   variant: "classic",
 )

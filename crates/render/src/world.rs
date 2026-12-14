@@ -13,12 +13,53 @@ struct BundledFonts {
     fonts: Vec<Font>,
 }
 
+const EXTRA_FONTS: &[&[u8]] = &[
+    // Sans-serif
+    include_bytes!("../assets/fonts/sans/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.otf"),
+    include_bytes!("../assets/fonts/sans/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Italic.otf"),
+    include_bytes!("../assets/fonts/sans/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Medium.otf"),
+    include_bytes!("../assets/fonts/sans/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-SemiBold.otf"),
+    include_bytes!("../assets/fonts/sans/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Bold.otf"),
+    include_bytes!("../assets/fonts/sans/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-BoldItalic.otf"),
+    include_bytes!("../assets/fonts/sans/libertinus-sans/LibertinusSans-Regular.otf"),
+    include_bytes!("../assets/fonts/sans/libertinus-sans/LibertinusSans-Italic.otf"),
+    include_bytes!("../assets/fonts/sans/libertinus-sans/LibertinusSans-Bold.otf"),
+    include_bytes!("../assets/fonts/sans/source-sans-3/SourceSans3-Regular.otf"),
+    include_bytes!("../assets/fonts/sans/source-sans-3/SourceSans3-It.otf"),
+    include_bytes!("../assets/fonts/sans/source-sans-3/SourceSans3-Semibold.otf"),
+    include_bytes!("../assets/fonts/sans/source-sans-3/SourceSans3-Bold.otf"),
+    include_bytes!("../assets/fonts/sans/source-sans-3/SourceSans3-BoldIt.otf"),
+    include_bytes!("../assets/fonts/sans/lato/Lato-Regular.ttf"),
+    include_bytes!("../assets/fonts/sans/lato/Lato-Italic.ttf"),
+    include_bytes!("../assets/fonts/sans/lato/Lato-Bold.ttf"),
+    include_bytes!("../assets/fonts/sans/lato/Lato-BoldItalic.ttf"),
+    // Serif (Libertinus Serif + New Computer Modern already come from typst-assets)
+    include_bytes!("../assets/fonts/serif/eb-garamond/EBGaramond-Regular.otf"),
+    include_bytes!("../assets/fonts/serif/eb-garamond/EBGaramond-Italic.otf"),
+    include_bytes!("../assets/fonts/serif/eb-garamond/EBGaramond-SemiBold.otf"),
+    include_bytes!("../assets/fonts/serif/eb-garamond/EBGaramond-Bold.otf"),
+    include_bytes!("../assets/fonts/serif/eb-garamond/EBGaramond-BoldItalic.otf"),
+    include_bytes!("../assets/fonts/serif/cmu-serif/CMUSerif-Regular.otf"),
+    include_bytes!("../assets/fonts/serif/cmu-serif/CMUSerif-Italic.otf"),
+    include_bytes!("../assets/fonts/serif/cmu-serif/CMUSerif-Bold.otf"),
+    include_bytes!("../assets/fonts/serif/cmu-serif/CMUSerif-BoldItalic.otf"),
+    include_bytes!("../assets/fonts/serif/tex-gyre-termes/texgyretermes-regular.otf"),
+    include_bytes!("../assets/fonts/serif/tex-gyre-termes/texgyretermes-italic.otf"),
+    include_bytes!("../assets/fonts/serif/tex-gyre-termes/texgyretermes-bold.otf"),
+    include_bytes!("../assets/fonts/serif/tex-gyre-termes/texgyretermes-bolditalic.otf"),
+    // Monospace (DejaVu Sans Mono already comes from typst-assets)
+    include_bytes!("../assets/fonts/mono/ibm-plex-mono/IBMPlexMono-Regular.ttf"),
+    include_bytes!("../assets/fonts/mono/ibm-plex-mono/IBMPlexMono-Italic.ttf"),
+    include_bytes!("../assets/fonts/mono/ibm-plex-mono/IBMPlexMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/mono/ibm-plex-mono/IBMPlexMono-BoldItalic.ttf"),
+];
+
 fn bundled_fonts() -> &'static BundledFonts {
     static FONTS: OnceLock<BundledFonts> = OnceLock::new();
     FONTS.get_or_init(|| {
         let mut book = FontBook::new();
         let mut fonts = Vec::new();
-        for data in typst_assets::fonts() {
+        for data in typst_assets::fonts().chain(EXTRA_FONTS.iter().copied()) {
             let buffer = Bytes::new(data);
             for font in Font::iter(buffer) {
                 book.push(font.info().clone());
@@ -30,6 +71,15 @@ fn bundled_fonts() -> &'static BundledFonts {
             fonts,
         }
     })
+}
+
+/// Lowercased set of all font family names bundled with the renderer.
+pub fn bundled_font_families() -> std::collections::HashSet<String> {
+    bundled_fonts()
+        .book
+        .families()
+        .map(|(name, _)| name.to_lowercase())
+        .collect()
 }
 
 fn shared_library() -> &'static LazyHash<Library> {
@@ -126,5 +176,44 @@ impl World for VirtualWorld {
             self.now.minute() as u8,
             self.now.second() as u8,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_bundled_font_families_are_registered() {
+        use typst::text::{FontStyle, FontVariant, FontWeight};
+
+        let book = &bundled_fonts().book;
+        let families: Vec<String> = book.families().map(|(name, _)| name.to_string()).collect();
+        for expected in [
+            "Libertinus Sans",
+            "Source Sans 3",
+            "Lato",
+            "Atkinson Hyperlegible Next",
+            "Libertinus Serif",
+            "EB Garamond",
+            "CMU Serif",
+            "TeX Gyre Termes",
+            "DejaVu Sans Mono",
+            "IBM Plex Mono",
+        ] {
+            let key = expected.to_lowercase();
+            assert!(
+                families.iter().any(|f| f.eq_ignore_ascii_case(expected)),
+                "missing font family '{expected}'; available: {families:?}"
+            );
+            let reg = book.select(&key, FontVariant::new(FontStyle::Normal, FontWeight::REGULAR, Default::default()));
+            let bold = book.select(&key, FontVariant::new(FontStyle::Normal, FontWeight::BOLD, Default::default()));
+            assert!(reg.is_some(), "missing Regular weight for '{expected}'");
+            assert!(bold.is_some(), "missing Bold weight for '{expected}'");
+            assert_ne!(
+                reg, bold,
+                "Regular and Bold resolved to the same face for '{expected}' (variable font trap!)"
+            );
+        }
     }
 }

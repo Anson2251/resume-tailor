@@ -1,6 +1,7 @@
 use crate::icons::{fluent_icon, FluentIcon};
 use crate::panels::dialogs::{
-    open_new_cycle_dialog, open_new_job_dialog, open_rename_cycle_dialog,
+    open_confirm_delete_dialog, open_new_cycle_dialog, open_new_job_dialog,
+    open_rename_cycle_dialog,
 };
 use crate::panels::ExplorerAction;
 use crate::state::SharedAppState;
@@ -225,26 +226,54 @@ impl Render for CyclesPanel {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(
+                            .child({
+                                let job_count = *count;
                                 div()
                                     .id(ElementId::Name(format!("cycle-delete-{idx}").into()))
                                     .p_0p5()
                                     .rounded_sm()
                                     .cursor_pointer()
                                     .child(fluent_icon(FluentIcon::Delete, theme.danger))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
-                                        let mut guard = this.state.lock().unwrap();
-                                        let _ = guard.apply_action(Action::DeletePulse {
-                                            name: name_del.clone(),
-                                        });
-                                        if this.selected_pulse.as_deref() == Some(name_del.as_str())
-                                        {
-                                            this.selected_pulse = None;
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
+                                        let state = this.state.clone();
+                                        let name_del = name_del.clone();
+                                        let weak_self = cx.entity().downgrade();
+                                        let detail = if job_count > 0 {
+                                            format!(
+                                                "This will permanently delete this pulse and its {job_count} job(s). This cannot be undone."
+                                            )
+                                        } else {
+                                            "This cannot be undone.".to_string()
+                                        };
+                                        open_confirm_delete_dialog(
+                                            "Delete Pulse?",
+                                            format!("Delete pulse \"{name_del}\"?"),
+                                            detail,
+                                            "Delete Pulse",
+                                            window,
+                                            cx,
+                                            move |_, cx| {
+                                                {
+                                                    let mut guard = state.lock().unwrap();
+                                                    let _ = guard.apply_action(
+                                                        Action::DeletePulse {
+                                                            name: name_del.clone(),
+                                                        },
+                                                    );
+                                                }
+                                                let _ = weak_self.update(cx, |view, cx| {
+                                                    if view.selected_pulse.as_deref()
+                                                        == Some(name_del.as_str())
+                                                    {
+                                                        view.selected_pulse = None;
+                                                    }
+                                                    cx.notify();
+                                                });
+                                            },
+                                        );
+                                    }))
+                            }),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected_pulse = Some(name_click.clone());
@@ -576,13 +605,35 @@ impl Render for CyclesPanel {
                                         .bg(theme.muted)
                                         .cursor_pointer()
                                         .child(fluent_icon(FluentIcon::Delete, theme.danger))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let mut guard = this.state.lock().unwrap();
-                                            let _ = guard.apply_action(Action::DeleteJob {
-                                                pulse: p_del.clone(),
-                                                handle: h_del.clone(),
-                                            });
-                                            cx.notify();
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let state = this.state.clone();
+                                            let p_del = p_del.clone();
+                                            let h_del = h_del.clone();
+                                            let weak_self = cx.entity().downgrade();
+                                            open_confirm_delete_dialog(
+                                                "Delete Job?",
+                                                format!(
+                                                    "Delete job \"{h_del}\" from \"{p_del}\"?"
+                                                ),
+                                                "This will permanently remove the job, its cover letter, JD, and snapshots.",
+                                                "Delete Job",
+                                                window,
+                                                cx,
+                                                move |_, cx| {
+                                                    {
+                                                        let mut guard = state.lock().unwrap();
+                                                        let _ = guard.apply_action(
+                                                            Action::DeleteJob {
+                                                                pulse: p_del.clone(),
+                                                                handle: h_del.clone(),
+                                                            },
+                                                        );
+                                                    }
+                                                    let _ = weak_self.update(cx, |_, cx| {
+                                                        cx.notify();
+                                                    });
+                                                },
+                                            );
                                         })),
                                 ),
                         ),
@@ -652,7 +703,7 @@ impl Render for CyclesPanel {
                                 .gap_1()
                                 .cursor_pointer()
                                 .child(fluent_icon(FluentIcon::Add, theme.primary_foreground))
-                                .child("Add Job")
+                                .child("Job")
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_new_job_dialog(pulse_for_add.clone(), window, cx);
                                 })),

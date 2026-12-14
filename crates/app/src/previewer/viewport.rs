@@ -320,11 +320,47 @@ impl PageViewportState {
 
         let is_dragging = self.drag_origin.is_some();
         let bounds_cell = self.viewport_bounds.clone();
+        let weak_entity = cx.entity().downgrade();
         let bounds_tracker = canvas(
             move |bounds, _, _| {
                 bounds_cell.set(bounds);
             },
-            |_, _, _, _| {},
+            move |_, _, window, _| {
+                if !is_dragging {
+                    return;
+                }
+                let entity_move = weak_entity.clone();
+                window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    let _ = entity_move.update(cx, |this, cx| {
+                        let st = get_state(this);
+                        if let Some((start_pos, start_pan)) = st.drag_origin {
+                            if ev.pressed_button != Some(MouseButton::Left) {
+                                st.drag_origin = None;
+                                cx.notify();
+                                return;
+                            }
+                            let dx = ev.position.x - start_pos.x;
+                            let dy = ev.position.y - start_pos.y;
+                            st.pan = point(start_pan.x + dx, start_pan.y + dy);
+                            cx.notify();
+                        }
+                    });
+                });
+                let entity_up = weak_entity.clone();
+                window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Bubble || ev.button != MouseButton::Left {
+                        return;
+                    }
+                    let _ = entity_up.update(cx, |this, cx| {
+                        if get_state(this).drag_origin.take().is_some() {
+                            cx.notify();
+                        }
+                    });
+                });
+            },
         )
         .absolute()
         .inset_0();
@@ -353,22 +389,6 @@ impl PageViewportState {
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     let st = get_state(this);
                     st.drag_origin = Some((ev.position, st.pan));
-                    cx.notify();
-                }),
-            )
-            .on_mouse_move(cx.listener(move |this, ev: &MouseMoveEvent, _, cx| {
-                let st = get_state(this);
-                if let Some((start_pos, start_pan)) = st.drag_origin {
-                    let dx = ev.position.x - start_pos.x;
-                    let dy = ev.position.y - start_pos.y;
-                    st.pan = point(start_pan.x + dx, start_pan.y + dy);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(move |this, _: &MouseUpEvent, _, cx| {
-                    get_state(this).drag_origin = None;
                     cx.notify();
                 }),
             )

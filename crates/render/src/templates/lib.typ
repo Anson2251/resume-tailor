@@ -15,9 +15,9 @@
 
 #let resolve-font(font, default-font) = {
   if font != none and font != "" {
-    if font == "serif" { ("New Computer Modern", "Libertinus Serif") }
+    if font == "serif" { ("Libertinus Serif", "New Computer Modern") }
     else if font == "mono" { "DejaVu Sans Mono" }
-    else if font == "sans" { ("Liberation Sans", "Inter", "Libertinus Serif") }
+    else if font == "sans" { ("Atkinson Hyperlegible Next", "Libertinus Serif") }
     else { font }
   } else {
     default-font
@@ -249,7 +249,7 @@
   text-size: 0.86em,
   text-fill: luma(60),
   align-mode: center,
-  line-gap: 0.22em,
+  line-gap: 0.34em,
 ) = {
   if chips.len() == 0 { return none }
   layout(avail => {
@@ -660,7 +660,7 @@
 #let letter-shell(
   data,
   style,
-  default-font: ("New Computer Modern", "Libertinus Serif"),
+  default-font: ("Libertinus Serif", "New Computer Modern"),
   header-align: left,
   variant: "classic",
 ) = {

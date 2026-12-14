@@ -16,7 +16,7 @@
     margin: (x: margin-x, y: margin-y),
   )
   set text(
-    font: resolve-font(style.font, ("Liberation Sans", "Inter", "Libertinus Serif")),
+    font: resolve-font(style.font, ("Source Sans 3", "Libertinus Sans")),
     size: base-size,
     fill: luma(35),
   )
@@ -33,36 +33,37 @@
     link-fill: white.darken(8%),
   )
 
-  // Crisp accent header banner (full content width with subtle rounded corners)
-  block(
-    breakable: false,
-    above: 0pt,
-    below: 0.58em * sp,
-    width: 100%,
-    fill: accent,
-    radius: 4pt,
-    inset: (x: 1.1em, y: 0.72em * sp),
-  )[
-    #set block(spacing: 0.28em * sp)
-    #set par(spacing: 0.28em * sp)
-    #set text(fill: white)
-    #text(size: 1.95em, weight: "bold", tracking: -0.01em)[#data.contact.full_name]
-    #if data.title != "" {
-      v(0.28em * sp)
-      text(size: 1.05em, weight: "medium", fill: white.darken(8%))[#data.title]
-    }
-    #if all-chips.len() > 0 {
-      v(0.36em * sp)
-      render-contact-block(
-        all-chips,
-        sep: "  ·  ",
-        sep-fill: white.darken(30%),
-        text-size: 0.86em,
-        text-fill: white.darken(10%),
-        align-mode: left,
-        line-gap: 0.14em * sp,
-      )
-    }
+  // Full-bleed accent header banner extending to left, top, and right page edges
+  pad(x: -margin-x, top: -margin-y, bottom: 0pt)[
+    #block(
+      breakable: false,
+      above: 0pt,
+      below: 0.58em * sp,
+      width: 100%,
+      fill: accent,
+      inset: (x: margin-x, top: margin-y + 0.12em * sp, bottom: 0.72em * sp),
+    )[
+      #set block(spacing: 0.28em * sp)
+      #set par(spacing: 0.28em * sp)
+      #set text(fill: white)
+      #text(size: 1.95em, weight: "bold", tracking: -0.01em)[#data.contact.full_name]
+      #if data.title != "" {
+        v(0.28em * sp)
+        text(size: 1.05em, weight: "medium", fill: white.darken(8%))[#data.title]
+      }
+      #if all-chips.len() > 0 {
+        v(0.48em * sp)
+        render-contact-block(
+          all-chips,
+          sep: "  ·  ",
+          sep-fill: white.darken(30%),
+          text-size: 0.86em,
+          text-fill: white.darken(10%),
+          align-mode: left,
+          line-gap: 0.36em * sp,
+        )
+      }
+    ]
   ]
 
   let heading-fn(title) = {

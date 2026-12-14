@@ -5,13 +5,15 @@ use crate::previewer::{
 use crate::state::SharedAppState;
 use chrono::Utc;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::color_picker::{ColorPicker, ColorPickerState};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, IndexPath, Sizable};
+use gpui_kit::component::{ActiveTheme, Disableable, IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use resume_tailor_core::{
@@ -23,6 +25,34 @@ use resume_tailor_store::TemplateKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 use uuid::Uuid;
+
+#[derive(Debug, Clone)]
+struct PopoverDragSection {
+    section_id: SectionId,
+    label: String,
+}
+
+struct PopoverDragGhost {
+    label: String,
+}
+
+impl Render for PopoverDragGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .px_3()
+            .py_1()
+            .rounded_md()
+            .bg(theme.popover)
+            .border_1()
+            .border_color(theme.drag_border)
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme.popover_foreground)
+            .shadow_md()
+            .child(self.label.clone())
+    }
+}
 
 /// What a `PdfPreviewPanel` tab renders.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -75,13 +105,64 @@ fn columns_options() -> SearchableVec<SelectOption> {
     ])
 }
 
-fn font_options() -> SearchableVec<SelectOption> {
-    SearchableVec::new(vec![
-        SelectOption::new("", "Template default"),
-        SelectOption::new("sans", "Sans-serif (Liberation Sans)"),
-        SelectOption::new("serif", "Serif (New Computer Modern)"),
-        SelectOption::new("mono", "Monospace (DejaVu Sans Mono)"),
-    ])
+const SANS_FONTS: &[&str] = &[
+    "Libertinus Sans",
+    "Source Sans 3",
+    "Lato",
+    "Atkinson Hyperlegible Next",
+];
+
+const SERIF_FONTS: &[&str] = &[
+    "Libertinus Serif",
+    "EB Garamond",
+    "CMU Serif",
+    "TeX Gyre Termes",
+];
+
+const MONO_FONTS: &[&str] = &["DejaVu Sans Mono", "IBM Plex Mono"];
+
+fn font_display_label(font: Option<&str>) -> String {
+    match font {
+        None | Some("") => "Template default".to_string(),
+        Some("sans") => "Atkinson Hyperlegible Next".to_string(),
+        Some("serif") => "Libertinus Serif".to_string(),
+        Some("mono") => "DejaVu Sans Mono".to_string(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn apply_font_choice(
+    state: &SharedAppState,
+    ent: &Entity<PdfPreviewPanel>,
+    scope: &Scope,
+    is_letter: bool,
+    next_font: Option<String>,
+    cx: &mut App,
+) {
+    {
+        let mut guard = state.lock().unwrap();
+        if is_letter {
+            let _ = guard.apply_action(Action::SetLetterStyle {
+                scope: scope.clone(),
+                patch: LetterStylePatch {
+                    font: Some(next_font),
+                    ..Default::default()
+                },
+            });
+        } else {
+            let _ = guard.apply_action(Action::SetLayoutStyle {
+                scope: scope.clone(),
+                patch: LayoutPatch {
+                    font: Some(next_font),
+                    ..Default::default()
+                },
+            });
+        }
+    }
+    ent.update(cx, |panel, cx| {
+        panel.invalidate(cx);
+        cx.notify();
+    });
 }
 
 fn paper_options() -> SearchableVec<SelectOption> {
@@ -109,9 +190,9 @@ pub struct PdfPreviewPanel {
     page_count: usize,
     template_select: Entity<SelectState<SearchableVec<SelectOption>>>,
     columns_select: Entity<SelectState<SearchableVec<SelectOption>>>,
-    font_select: Entity<SelectState<SearchableVec<SelectOption>>>,
     paper_select: Entity<SelectState<SearchableVec<SelectOption>>>,
     density_slider: Entity<SliderState>,
+    accent_color_picker: Entity<ColorPickerState>,
     synced_controls_version: u64,
     _subs: Vec<Subscription>,
 }
@@ -179,14 +260,6 @@ impl PdfPreviewPanel {
         });
         let columns_select =
             cx.new(|cx| SelectState::new(columns_options(), col_idx, window, cx));
-
-        let font_idx = initial_style.as_ref().map(|s| match s.font.as_deref() {
-            Some("sans") => IndexPath::new(1),
-            Some("serif") => IndexPath::new(2),
-            Some("mono") => IndexPath::new(3),
-            _ => IndexPath::new(0),
-        });
-        let font_select = cx.new(|cx| SelectState::new(font_options(), font_idx, window, cx));
 
         let paper_idx = initial_style.as_ref().map(|s| match s.paper {
             PaperSize::Letter => IndexPath::new(0),
@@ -263,47 +336,6 @@ impl PdfPreviewPanel {
                                 ..Default::default()
                             },
                         });
-                    }
-                    this.invalidate(cx);
-                    cx.notify();
-                }
-            },
-        );
-
-        let sub_font = cx.subscribe(
-            &font_select,
-            |this: &mut Self, _, ev: &SelectEvent<SearchableVec<SelectOption>>, cx| {
-                let SelectEvent::Confirm(Some(val)) = ev else {
-                    return;
-                };
-                let next_font = if val.is_empty() {
-                    None
-                } else {
-                    Some(val.clone())
-                };
-                if let Some(info) = this.style_snapshot() {
-                    if info.font == next_font {
-                        return;
-                    }
-                    {
-                        let mut guard = this.state.lock().unwrap();
-                        if info.is_letter {
-                            let _ = guard.apply_action(Action::SetLetterStyle {
-                                scope: info.scope,
-                                patch: LetterStylePatch {
-                                    font: Some(next_font),
-                                    ..Default::default()
-                                },
-                            });
-                        } else {
-                            let _ = guard.apply_action(Action::SetLayoutStyle {
-                                scope: info.scope,
-                                patch: LayoutPatch {
-                                    font: Some(next_font),
-                                    ..Default::default()
-                                },
-                            });
-                        }
                     }
                     this.invalidate(cx);
                     cx.notify();
@@ -406,6 +438,10 @@ impl PdfPreviewPanel {
             }
         };
 
+        let accent_color_picker = cx.new(|cx| {
+            ColorPickerState::new(window, cx).default_value(Hsla::from(rgb(0x1e3a5f)))
+        });
+
         let mut this = Self {
             focus_handle: cx.focus_handle(),
             state,
@@ -417,14 +453,13 @@ impl PdfPreviewPanel {
             page_count: 0,
             template_select,
             columns_select,
-            font_select,
             paper_select,
             density_slider,
+            accent_color_picker,
             synced_controls_version: initial_version,
             _subs: vec![
                 sub_tpl,
                 sub_cols,
-                sub_font,
                 sub_paper,
                 sub_density,
                 viewer_sub,
@@ -532,10 +567,6 @@ impl PdfPreviewPanel {
                 sel.set_selected_value(&col_val, window, cx);
             });
         }
-        let font_val = info.font.clone().unwrap_or_default();
-        self.font_select.update(cx, |sel, cx| {
-            sel.set_selected_value(&font_val, window, cx);
-        });
         let paper_val = match info.paper {
             PaperSize::Letter => "letter".to_string(),
             PaperSize::A4 => "a4".to_string(),
@@ -845,9 +876,10 @@ impl Render for PdfPreviewPanel {
             let style_info_pop = info.clone();
             let template_select = self.template_select.clone();
             let columns_select = self.columns_select.clone();
-            let font_select = self.font_select.clone();
             let paper_select = self.paper_select.clone();
             let density_slider = self.density_slider.clone();
+            let accent_picker = self.accent_color_picker.clone();
+            let accent_palette = self.state.lock().unwrap().accent_palette.clone();
 
             left_controls = left_controls.child(
                 Popover::new("preview-style-popover")
@@ -859,14 +891,12 @@ impl Render for PdfPreviewPanel {
                     .content(move |_, _, cx| {
                         let t = cx.theme().clone();
 
-                        // Accent swatches
-                        let accents = [
-                            "#1e3a5f", "#0f766e", "#1d4ed8", "#7c3aed", "#b91c1c", "#334155",
-                        ];
-                        let mut swatch_row = div().flex().items_center().gap_2();
-                        for (idx, hex) in accents.iter().enumerate() {
-                            let hex_str = (*hex).to_string();
-                            let parsed = u32::from_str_radix(&hex[1..], 16).unwrap_or(0x1e3a5f);
+                        // Accent swatches (spectrum-sorted dark muted defaults + user-managed palette)
+                        let mut swatch_row = div().flex().flex_wrap().items_center().gap_2();
+                        for (idx, hex) in accent_palette.iter().enumerate() {
+                            let hex_str = hex.clone();
+                            let parsed = u32::from_str_radix(hex.trim_start_matches('#'), 16)
+                                .unwrap_or(0x1e3a5f);
                             let active = style_info_pop.accent.eq_ignore_ascii_case(hex);
                             let st = st_style.clone();
                             let ent = ent_style.clone();
@@ -909,6 +939,267 @@ impl Render for PdfPreviewPanel {
                                     }),
                             );
                         }
+
+                        // `+` button at the end of the swatch row -> opens Manage Accent Colors popover
+                        let st_mgr = st_style.clone();
+                        let ent_mgr = ent_style.clone();
+                        let scope_mgr = style_info_pop.scope.clone();
+                        let is_letter_mgr = style_info_pop.is_letter;
+                        let picker_mgr = accent_picker.clone();
+                        let palette_mgr = accent_palette.clone();
+                        swatch_row = swatch_row.child(
+                            Popover::new("accent-manage-popover")
+                                .anchor(Anchor::TopLeft)
+                                .trigger(
+                                    Button::new("btn-manage-accents")
+                                        .ghost()
+                                        .xsmall()
+                                        .tooltip("Manage accent colors")
+                                        .child(fluent_icon(FluentIcon::Add, t.muted_foreground)),
+                                )
+                                .content(move |_, _, cx| {
+                                    let pt = cx.theme().clone();
+                                    let st_add = st_mgr.clone();
+                                    let ent_add = ent_mgr.clone();
+                                    let scope_add = scope_mgr.clone();
+                                    let picker_add = picker_mgr.clone();
+
+                                    let st_reset = st_mgr.clone();
+                                    let ent_reset = ent_mgr.clone();
+
+                                    let featured: Vec<Hsla> =
+                                        crate::state::DEFAULT_ACCENT_PALETTE
+                                            .iter()
+                                            .filter_map(|h| {
+                                                u32::from_str_radix(h.trim_start_matches('#'), 16)
+                                                    .ok()
+                                                    .map(|v| Hsla::from(rgb(v)))
+                                            })
+                                            .collect();
+
+                                    let picked_hex = picker_mgr.read(cx).value().map(|hsla| {
+                                        let c = hsla.to_rgb();
+                                        format!(
+                                            "#{:02x}{:02x}{:02x}",
+                                            (c.r * 255.0).round() as u8,
+                                            (c.g * 255.0).round() as u8,
+                                            (c.b * 255.0).round() as u8,
+                                        )
+                                    });
+                                    let is_duplicate = picked_hex.as_deref().is_some_and(|hex| {
+                                        palette_mgr
+                                            .iter()
+                                            .any(|c| c.eq_ignore_ascii_case(hex))
+                                    });
+
+                                    let mut panel = div()
+                                        .w(px(260.0))
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .p_1()
+                                        .text_xs()
+                                        .text_color(pt.popover_foreground)
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .child(
+                                                    div()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .child("Accent Colors"),
+                                                )
+                                                .child(
+                                                    Button::new("btn-reset-accents")
+                                                        .ghost()
+                                                        .xsmall()
+                                                        .label("Reset")
+                                                        .on_click(move |_, _, cx| {
+                                                            st_reset
+                                                                .lock()
+                                                                .unwrap()
+                                                                .reset_accent_palette();
+                                                            ent_reset.update(cx, |_, cx| {
+                                                                cx.notify();
+                                                            });
+                                                        }),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(
+                                                    ColorPicker::new(&picker_mgr)
+                                                        .small()
+                                                        .featured_colors(featured),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .text_color(pt.muted_foreground)
+                                                        .child(match &picked_hex {
+                                                            Some(h) => {
+                                                                format!("{h} · Click to pick")
+                                                            }
+                                                            None => "Click to pick".to_string(),
+                                                        }),
+                                                )
+                                                .child(
+                                                    Button::new("btn-add-accent-color")
+                                                        .primary()
+                                                        .small()
+                                                        .disabled(is_duplicate)
+                                                        .label("Add")
+                                                        .on_click(move |_, _, cx| {
+                                                            if let Some(hsla) =
+                                                                picker_add.read(cx).value()
+                                                            {
+                                                                let c = hsla.to_rgb();
+                                                                let hex = format!(
+                                                                    "#{:02x}{:02x}{:02x}",
+                                                                    (c.r * 255.0).round() as u8,
+                                                                    (c.g * 255.0).round() as u8,
+                                                                    (c.b * 255.0).round() as u8,
+                                                                );
+                                                                {
+                                                                    let mut guard =
+                                                                        st_add.lock().unwrap();
+                                                                    if guard
+                                                                        .accent_palette
+                                                                        .iter()
+                                                                        .any(|existing| {
+                                                                            existing
+                                                                                .eq_ignore_ascii_case(
+                                                                                    &hex,
+                                                                                )
+                                                                        })
+                                                                    {
+                                                                        return;
+                                                                    }
+                                                                    guard.add_accent_color(
+                                                                        hex.clone(),
+                                                                    );
+                                                                    if is_letter_mgr {
+                                                                        let _ = guard.apply_action(
+                                                                            Action::SetLetterStyle {
+                                                                                scope: scope_add
+                                                                                    .clone(),
+                                                                                patch: LetterStylePatch {
+                                                                                    accent: Some(
+                                                                                        hex,
+                                                                                    ),
+                                                                                    ..Default::default()
+                                                                                },
+                                                                            },
+                                                                        );
+                                                                    } else {
+                                                                        let _ = guard.apply_action(
+                                                                            Action::SetLayoutStyle {
+                                                                                scope: scope_add
+                                                                                    .clone(),
+                                                                                patch: LayoutPatch {
+                                                                                    accent: Some(
+                                                                                        hex,
+                                                                                    ),
+                                                                                    ..Default::default()
+                                                                                },
+                                                                            },
+                                                                        );
+                                                                    }
+                                                                }
+                                                                ent_add.update(cx, |p, cx| {
+                                                                    p.invalidate(cx);
+                                                                    cx.notify();
+                                                                });
+                                                            }
+                                                        }),
+                                                ),
+                                        )
+                                        .when(is_duplicate, |d| {
+                                            d.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(pt.danger)
+                                                    .child("This color is already in the palette."),
+                                            )
+                                        });
+
+                                    let can_remove = palette_mgr.len() > 1;
+                                    let mut list_box = div()
+                                        .flex()
+                                        .flex_col()
+                                        .rounded(px(6.0))
+                                        .border_1()
+                                        .border_color(pt.border)
+                                        .overflow_hidden();
+
+                                    for (m_idx, hex) in palette_mgr.iter().enumerate() {
+                                        let parsed = u32::from_str_radix(
+                                            hex.trim_start_matches('#'),
+                                            16,
+                                        )
+                                        .unwrap_or(0x1e3a5f);
+                                        let hex_del = hex.clone();
+                                        let st_del = st_mgr.clone();
+                                        let ent_del = ent_mgr.clone();
+                                        list_box = list_box.child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .px_2()
+                                                .py_1()
+                                                .when(m_idx > 0, |d| {
+                                                    d.border_t_1().border_color(pt.border)
+                                                })
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .child(
+                                                            div()
+                                                                .w(px(14.0))
+                                                                .h(px(14.0))
+                                                                .rounded_full()
+                                                                .bg(rgb(parsed)),
+                                                        )
+                                                        .child(hex.clone()),
+                                                )
+                                                .when(can_remove, |d| {
+                                                    d.child(
+                                                        Button::new(ElementId::Name(
+                                                            format!("btn-rm-acc-{m_idx}").into(),
+                                                        ))
+                                                        .ghost()
+                                                        .xsmall()
+                                                        .tooltip("Remove color")
+                                                        .child(fluent_icon(
+                                                            FluentIcon::Dismiss,
+                                                            pt.muted_foreground,
+                                                        ))
+                                                        .on_click(move |_, _, cx| {
+                                                            st_del
+                                                                .lock()
+                                                                .unwrap()
+                                                                .remove_accent_color(&hex_del);
+                                                            ent_del.update(cx, |_, cx| {
+                                                                cx.notify();
+                                                            });
+                                                        }),
+                                                    )
+                                                }),
+                                        );
+                                    }
+
+                                    panel = panel.child(list_box);
+                                    panel
+                                }),
+                        );
 
                         // Density slider (gated by 50ms debounce)
                         let cur_d = style_info_pop.density;
@@ -999,7 +1290,160 @@ impl Render for PdfPreviewPanel {
                                             .text_color(t.muted_foreground)
                                             .child("FONT"),
                                     )
-                                    .child(Select::new(&font_select).small()),
+                                    .child({
+                                        let cur_font = style_info_pop.font.clone();
+                                        let font_label = font_display_label(cur_font.as_deref());
+                                        let st_font = st_style.clone();
+                                        let ent_font = ent_style.clone();
+                                        let scope_font = style_info_pop.scope.clone();
+                                        let is_letter_font = style_info_pop.is_letter;
+
+                                        Button::new("btn-font-family-menu")
+                                            .small()
+                                            .w_full()
+                                            .label(font_label)
+                                            .dropdown_menu(move |menu, window, cx| {
+                                                let make_apply = |next_font: Option<String>| {
+                                                    let st = st_font.clone();
+                                                    let ent = ent_font.clone();
+                                                    let scope = scope_font.clone();
+                                                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                                                        {
+                                                            let mut guard = st.lock().unwrap();
+                                                            if is_letter_font {
+                                                                let _ = guard.apply_action(
+                                                                    Action::SetLetterStyle {
+                                                                        scope: scope.clone(),
+                                                                        patch: LetterStylePatch {
+                                                                            font: Some(
+                                                                                next_font.clone(),
+                                                                            ),
+                                                                            ..Default::default()
+                                                                        },
+                                                                    },
+                                                                );
+                                                            } else {
+                                                                let _ = guard.apply_action(
+                                                                    Action::SetLayoutStyle {
+                                                                        scope: scope.clone(),
+                                                                        patch: LayoutPatch {
+                                                                            font: Some(
+                                                                                next_font.clone(),
+                                                                            ),
+                                                                            ..Default::default()
+                                                                        },
+                                                                    },
+                                                                );
+                                                            }
+                                                        }
+                                                        ent.update(cx, |p, cx| {
+                                                            p.invalidate(cx);
+                                                            cx.notify();
+                                                        });
+                                                    }
+                                                };
+
+                                                let is_default = cur_font
+                                                    .as_deref()
+                                                    .is_none_or(|s| s.is_empty());
+                                                let active_name =
+                                                    font_display_label(cur_font.as_deref());
+
+                                                let sans_active = active_name.clone();
+                                                let st_s = st_font.clone();
+                                                let ent_s = ent_font.clone();
+                                                let sc_s = scope_font.clone();
+
+                                                let serif_active = active_name.clone();
+                                                let st_r = st_font.clone();
+                                                let ent_r = ent_font.clone();
+                                                let sc_r = scope_font.clone();
+
+                                                let mono_active = active_name;
+                                                let st_m = st_font.clone();
+                                                let ent_m = ent_font.clone();
+                                                let sc_m = scope_font.clone();
+
+                                                menu.item(
+                                                    PopupMenuItem::new("Template default")
+                                                        .checked(is_default)
+                                                        .on_click(make_apply(None)),
+                                                )
+                                                .separator()
+                                                .submenu("Sans-serif", window, cx, move |mut sub, _, _| {
+                                                    for &name in SANS_FONTS {
+                                                        let st = st_s.clone();
+                                                        let ent = ent_s.clone();
+                                                        let scope = sc_s.clone();
+                                                        let checked = !is_default
+                                                            && sans_active.eq_ignore_ascii_case(name);
+                                                        sub = sub.item(
+                                                            PopupMenuItem::new(name)
+                                                                .checked(checked)
+                                                                .on_click(move |_, _, cx| {
+                                                                    apply_font_choice(
+                                                                        &st,
+                                                                        &ent,
+                                                                        &scope,
+                                                                        is_letter_font,
+                                                                        Some(name.to_string()),
+                                                                        cx,
+                                                                    );
+                                                                }),
+                                                        );
+                                                    }
+                                                    sub
+                                                })
+                                                .submenu("Serif", window, cx, move |mut sub, _, _| {
+                                                    for &name in SERIF_FONTS {
+                                                        let st = st_r.clone();
+                                                        let ent = ent_r.clone();
+                                                        let scope = sc_r.clone();
+                                                        let checked = !is_default
+                                                            && serif_active.eq_ignore_ascii_case(name);
+                                                        sub = sub.item(
+                                                            PopupMenuItem::new(name)
+                                                                .checked(checked)
+                                                                .on_click(move |_, _, cx| {
+                                                                    apply_font_choice(
+                                                                        &st,
+                                                                        &ent,
+                                                                        &scope,
+                                                                        is_letter_font,
+                                                                        Some(name.to_string()),
+                                                                        cx,
+                                                                    );
+                                                                }),
+                                                        );
+                                                    }
+                                                    sub
+                                                })
+                                                .submenu("Monospace", window, cx, move |mut sub, _, _| {
+                                                    for &name in MONO_FONTS {
+                                                        let st = st_m.clone();
+                                                        let ent = ent_m.clone();
+                                                        let scope = sc_m.clone();
+                                                        let checked = !is_default
+                                                            && mono_active.eq_ignore_ascii_case(name);
+                                                        sub = sub.item(
+                                                            PopupMenuItem::new(name)
+                                                                .checked(checked)
+                                                                .on_click(move |_, _, cx| {
+                                                                    apply_font_choice(
+                                                                        &st,
+                                                                        &ent,
+                                                                        &scope,
+                                                                        is_letter_font,
+                                                                        Some(name.to_string()),
+                                                                        cx,
+                                                                    );
+                                                                }),
+                                                        );
+                                                    }
+                                                    sub
+                                                })
+                                            })
+                                    }),
                             )
                             .child(
                                 div()
@@ -1026,7 +1470,6 @@ impl Render for PdfPreviewPanel {
                 let st_secs = self.state.clone();
                 let ent_secs = self_entity.clone();
                 let scope_secs = info.scope.clone();
-                let secs_list = info.sections.clone();
 
                 left_controls = left_controls.child(
                     Popover::new("preview-sections-popover")
@@ -1037,6 +1480,36 @@ impl Render for PdfPreviewPanel {
                         )
                         .content(move |_, _, cx| {
                             let t = cx.theme().clone();
+                            let secs_list: Vec<SectionSnapshot> = {
+                                let guard = st_secs.lock().unwrap();
+                                let eff = match &scope_secs {
+                                    Scope::Master => resolve_resume(&guard.workspace.master, None, None),
+                                    Scope::Pulse { pulse } => resolve_resume(
+                                        &guard.workspace.master,
+                                        guard.workspace.pulses.get(pulse),
+                                        None,
+                                    ),
+                                    Scope::Job { pulse, handle } => resolve_resume(
+                                        &guard.workspace.master,
+                                        guard.workspace.pulses.get(pulse),
+                                        guard
+                                            .workspace
+                                            .jobs
+                                            .get(&(pulse.clone(), handle.clone())),
+                                    ),
+                                };
+                                eff.sections
+                                    .iter()
+                                    .map(|s| SectionSnapshot {
+                                        id: s.id.clone(),
+                                        title: s.title.value.clone(),
+                                        visible: s.visible.value,
+                                        direction: s.direction.value,
+                                        is_summary: s.id.as_builtin()
+                                            == Some(BuiltinSection::Summary),
+                                    })
+                                    .collect()
+                            };
                             let mut list = div()
                                 .w(px(290.0))
                                 .flex()
@@ -1074,8 +1547,18 @@ impl Render for PdfPreviewPanel {
                                 let st_f = st_secs.clone();
                                 let ent_f = ent_secs.clone();
                                 let sc_f = scope_secs.clone();
+                                let sec_id_drop = sec.id.clone();
+                                let st_drop = st_secs.clone();
+                                let ent_drop = ent_secs.clone();
+                                let sc_drop = scope_secs.clone();
+                                let drag_payload = PopoverDragSection {
+                                    section_id: sec.id.clone(),
+                                    label: sec.title.clone(),
+                                };
+                                let drag_border = t.drag_border;
 
                                 let row = div()
+                                    .id(ElementId::Name(format!("pop-sec-row-{idx}").into()))
                                     .flex()
                                     .items_center()
                                     .justify_between()
@@ -1084,13 +1567,55 @@ impl Render for PdfPreviewPanel {
                                     .py_1()
                                     .rounded_md()
                                     .bg(t.secondary.opacity(0.45))
+                                    .border_t_2()
+                                    .border_color(gpui_kit::transparent_black())
+                                    .drag_over::<PopoverDragSection>(move |style, _, _, _| {
+                                        style.border_t_2().border_color(drag_border)
+                                    })
+                                    .on_drop(move |drag: &PopoverDragSection, _, cx| {
+                                        if drag.section_id != sec_id_drop {
+                                            {
+                                                let mut guard = st_drop.lock().unwrap();
+                                                let _ = guard.apply_action(Action::MoveSection {
+                                                    scope: sc_drop.clone(),
+                                                    section_id: drag.section_id.clone(),
+                                                    position: MovePosition::Before(
+                                                        sec_id_drop.clone(),
+                                                    ),
+                                                });
+                                            }
+                                            ent_drop.update(cx, |panel, cx| {
+                                                panel.invalidate(cx);
+                                                cx.notify();
+                                            });
+                                        }
+                                    })
                                     .child(
                                         div()
                                             .flex()
                                             .items_center()
-                                            .gap_2()
+                                            .gap_1p5()
                                             .min_w_0()
                                             .flex_1()
+                                            .child(
+                                                div()
+                                                    .id(ElementId::Name(
+                                                        format!("pop-sec-drag-{idx}").into(),
+                                                    ))
+                                                    .px_0p5()
+                                                    .py_0p5()
+                                                    .rounded_sm()
+                                                    .cursor_grab()
+                                                    .flex_shrink_0()
+                                                    .child(fluent_icon(
+                                                        FluentIcon::ReorderDots,
+                                                        t.muted_foreground,
+                                                    ))
+                                                    .on_drag(drag_payload, |drag, _, _, cx| {
+                                                        let label = drag.label.clone();
+                                                        cx.new(|_| PopoverDragGhost { label })
+                                                    }),
+                                            )
                                             .child(
                                                 Switch::new(ElementId::Name(
                                                     format!("pop-sec-vis-{idx}").into(),
@@ -1119,6 +1644,11 @@ impl Render for PdfPreviewPanel {
                                             )
                                             .child(
                                                 div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .overflow_hidden()
+                                                    .whitespace_nowrap()
+                                                    .text_ellipsis()
                                                     .text_xs()
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(if sec.visible {
@@ -1126,7 +1656,6 @@ impl Render for PdfPreviewPanel {
                                                     } else {
                                                         t.muted_foreground
                                                     })
-                                                    .truncate()
                                                     .child(sec.title.clone()),
                                             ),
                                     )
@@ -1134,6 +1663,7 @@ impl Render for PdfPreviewPanel {
                                         div()
                                             .flex()
                                             .items_center()
+                                            .flex_shrink_0()
                                             .gap_1()
                                             .when(!sec.is_summary, |d| {
                                                 d.child(
@@ -1155,8 +1685,21 @@ impl Render for PdfPreviewPanel {
                                                             t.secondary_foreground
                                                         })
                                                         .text_xs()
+                                                        .flex()
+                                                        .items_center()
                                                         .cursor_pointer()
-                                                        .child(if is_two_col { "2 Col" } else { "1 Col" })
+                                                        .child(
+                                                            div()
+                                                                .font_family(
+                                                                    t.mono_font_family.clone(),
+                                                                )
+                                                                .child(if is_two_col {
+                                                                    "2"
+                                                                } else {
+                                                                    "1"
+                                                                }),
+                                                        )
+                                                        .child(" Col")
                                                         .on_click(move |_, _, cx| {
                                                             {
                                                                 let mut guard = st_f.lock().unwrap();
@@ -1181,26 +1724,36 @@ impl Render for PdfPreviewPanel {
                                                         }),
                                                 )
                                             })
-                                            .when_some(prev_id, |d, target_id| {
+                                            .child({
                                                 let st_u = st_secs.clone();
                                                 let ent_u = ent_secs.clone();
                                                 let sc_u = scope_secs.clone();
-                                                d.child(
-                                                    div()
-                                                        .id(ElementId::Name(
-                                                            format!("pop-sec-up-{idx}").into(),
-                                                        ))
-                                                        .px_1()
-                                                        .py_0p5()
-                                                        .rounded_sm()
-                                                        .bg(t.secondary)
-                                                        .text_color(t.secondary_foreground)
-                                                        .text_xs()
-                                                        .cursor_pointer()
-                                                        .child("↑")
-                                                        .on_click(move |_, _, cx| {
+                                                let can_up = prev_id.is_some();
+                                                div()
+                                                    .id(ElementId::Name(
+                                                        format!("pop-sec-up-{idx}").into(),
+                                                    ))
+                                                    .px_1()
+                                                    .py_0p5()
+                                                    .rounded_sm()
+                                                    .bg(t.secondary)
+                                                    .when(can_up, |d| d.cursor_pointer())
+                                                    .when(!can_up, |d| {
+                                                        d.opacity(0.35).cursor_default()
+                                                    })
+                                                    .child(fluent_icon(
+                                                        FluentIcon::ArrowUp,
+                                                        if can_up {
+                                                            t.secondary_foreground
+                                                        } else {
+                                                            t.muted_foreground
+                                                        },
+                                                    ))
+                                                    .when_some(prev_id, |d, target_id| {
+                                                        d.on_click(move |_, _, cx| {
                                                             {
-                                                                let mut guard = st_u.lock().unwrap();
+                                                                let mut guard =
+                                                                    st_u.lock().unwrap();
                                                                 let _ = guard.apply_action(
                                                                     Action::MoveSection {
                                                                         scope: sc_u.clone(),
@@ -1217,29 +1770,39 @@ impl Render for PdfPreviewPanel {
                                                                 panel.invalidate(cx);
                                                                 cx.notify();
                                                             });
-                                                        }),
-                                                )
+                                                        })
+                                                    })
                                             })
-                                            .when_some(next_id, |d, target_id| {
+                                            .child({
                                                 let st_d = st_secs.clone();
                                                 let ent_d = ent_secs.clone();
                                                 let sc_d = scope_secs.clone();
-                                                d.child(
-                                                    div()
-                                                        .id(ElementId::Name(
-                                                            format!("pop-sec-dn-{idx}").into(),
-                                                        ))
-                                                        .px_1()
-                                                        .py_0p5()
-                                                        .rounded_sm()
-                                                        .bg(t.secondary)
-                                                        .text_color(t.secondary_foreground)
-                                                        .text_xs()
-                                                        .cursor_pointer()
-                                                        .child("↓")
-                                                        .on_click(move |_, _, cx| {
+                                                let can_dn = next_id.is_some();
+                                                div()
+                                                    .id(ElementId::Name(
+                                                        format!("pop-sec-dn-{idx}").into(),
+                                                    ))
+                                                    .px_1()
+                                                    .py_0p5()
+                                                    .rounded_sm()
+                                                    .bg(t.secondary)
+                                                    .when(can_dn, |d| d.cursor_pointer())
+                                                    .when(!can_dn, |d| {
+                                                        d.opacity(0.35).cursor_default()
+                                                    })
+                                                    .child(fluent_icon(
+                                                        FluentIcon::ArrowDown,
+                                                        if can_dn {
+                                                            t.secondary_foreground
+                                                        } else {
+                                                            t.muted_foreground
+                                                        },
+                                                    ))
+                                                    .when_some(next_id, |d, target_id| {
+                                                        d.on_click(move |_, _, cx| {
                                                             {
-                                                                let mut guard = st_d.lock().unwrap();
+                                                                let mut guard =
+                                                                    st_d.lock().unwrap();
                                                                 let _ = guard.apply_action(
                                                                     Action::MoveSection {
                                                                         scope: sc_d.clone(),
@@ -1256,8 +1819,8 @@ impl Render for PdfPreviewPanel {
                                                                 panel.invalidate(cx);
                                                                 cx.notify();
                                                             });
-                                                        }),
-                                                )
+                                                        })
+                                                    })
                                             }),
                                     );
                                 list = list.child(row);
