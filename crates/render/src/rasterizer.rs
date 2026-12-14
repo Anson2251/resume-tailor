@@ -62,6 +62,29 @@ pub trait PdfRasterizer: Send + Sync {
     ) -> Result<RenderedPage, RenderError>;
 }
 
+/// Extract plain text from every page of a PDF using MuPDF.
+pub fn extract_pdf_text(pdf_bytes: &[u8]) -> Result<String, RenderError> {
+    let doc = Document::from_bytes(pdf_bytes, "pdf")
+        .map_err(|e| RenderError::Rasterize(format!("mupdf open failed: {e}")))?;
+    let count = doc
+        .page_count()
+        .map_err(|e| RenderError::Rasterize(format!("mupdf page_count failed: {e}")))?;
+    let mut pages = Vec::with_capacity(count.max(0) as usize);
+    for idx in 0..count {
+        let page = doc
+            .load_page(idx)
+            .map_err(|e| RenderError::Rasterize(format!("mupdf load_page({idx}) failed: {e}")))?;
+        let text = page
+            .text(mupdf::TextExtractOptions::default())
+            .map_err(|e| RenderError::Rasterize(format!("mupdf text({idx}) failed: {e}")))?;
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            pages.push(trimmed.to_string());
+        }
+    }
+    Ok(pages.join("\n\n"))
+}
+
 /// High-fidelity PDF rasterizer backed by MuPDF (`mupdf`).
 #[derive(Debug, Default, Clone)]
 pub struct MuPdfRasterizer;

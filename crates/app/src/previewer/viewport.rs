@@ -285,6 +285,7 @@ impl PageViewportState {
             .left(self.pan.x)
             .top(self.pan.y);
 
+        let is_dark = theme.mode.is_dark();
         for (idx, page) in self.pages.iter().enumerate() {
             let page_width = px(page.width_pt * px_per_pt);
             let page_height = px(page.height_pt * px_per_pt);
@@ -292,7 +293,7 @@ impl PageViewportState {
                 .relative()
                 .w(page_width)
                 .h(page_height)
-                .bg(rgb(0xffffff))
+                .bg(if is_dark { rgb(0xdcdcdc) } else { rgb(0xffffff) })
                 .border_1()
                 .border_color(theme.border)
                 .rounded_sm()
@@ -313,6 +314,15 @@ impl PageViewportState {
                         .w(px(tile.crop.w_pt * px_per_pt))
                         .h(px(tile.crop.h_pt * px_per_pt))
                         .object_fit(ObjectFit::Fill),
+                );
+            }
+            if is_dark {
+                // Gently dim bright white paper in dark mode while keeping ink & accents crisp.
+                card = card.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(gpui_kit::black().opacity(0.14)),
                 );
             }
             pages_stack = pages_stack.child(card);

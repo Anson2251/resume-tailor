@@ -120,6 +120,10 @@ fn main() {
                     size(px(1280.0), px(820.0)),
                     cx,
                 ))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Resume Tailor".into()),
+                    ..Default::default()
+                }),
                 ..Default::default()
             };
             let st = app_state.clone();
@@ -129,6 +133,12 @@ fn main() {
             let mut ipc = ipc_server;
             let mut http = http_server;
             gpui_kit::open_window(options, cx, move |window, cx| {
+                gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+                window
+                    .observe_window_appearance(|window, cx| {
+                        gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+                    })
+                    .detach();
                 let server = ipc.take();
                 let http_srv = http.take();
                 cx.new(|cx| {
