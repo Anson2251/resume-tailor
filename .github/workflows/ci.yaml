@@ -1,7 +1,5 @@
-name: Checks
+name: CI
 
-# Static gates only: no Electron, no browser. The desktop build lives in
-# release.yaml (published releases) and needs no UI smoke run here.
 on:
   push:
     branches: [main]
@@ -10,34 +8,39 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  checks:
-    name: Typecheck, tests, formatting
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  check-and-test:
+    name: Check & Test (Linux x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
+      - name: Update apt package index
+        run: sudo apt-get update
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
+      - name: Install Linux system dependencies
+        run: >
+          sudo apt-get install -y --no-install-recommends
+          clang libclang-dev pkg-config
+          libxkbcommon-dev libxkbcommon-x11-dev
+          libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+          libvulkan-dev libwayland-dev
+          libfontconfig1-dev libfreetype6-dev
+          libssl-dev libasound2-dev
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Typecheck
-        run: pnpm typecheck
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
 
-      - name: Tests
-        run: pnpm test
+      - name: Check workspace
+        run: cargo check --workspace --tests
 
-      - name: Formatting
-        run: pnpm format:check
+      - name: Run workspace tests
+        run: cargo test --workspace
