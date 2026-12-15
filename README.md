@@ -39,7 +39,7 @@ The renderer bundles static open-source fonts across sans-serif (`Libertinus San
 
 Each job has a JD tab for editing posting metadata (company, role, posting ID, URL) and the job description text (`jd.md`). You can also import a JD PDF to extract its text with MuPDF and copy the PDF into the job folder.
 
-Cover letters have their own editor and live preview. When you are ready to submit an application, you can finalize an immutable snapshot of the resume, cover letter, and template metadata in History, or export the compiled PDF.
+Cover letters (`letter.md`) have their own editor and live preview. When you are ready to submit an application, you can finalize an immutable snapshot of the resume, cover letter, and template metadata in History, or export the compiled PDF (with an option to reveal it in Finder / File Explorer and remember your preference). Right-clicking any PDF pill in the Jobs sidebar lets you add, rename, reveal, or delete files in the job folder.
 
 ### Job archive export and import
 
@@ -68,7 +68,7 @@ The MCP server also bundles guidance manuals (`list_manuals` / `read_manual`) co
 > Resume Tailor helps you present your real experience in the best light for each role — not to invent a different one. By using this software you agree:
 >
 > 1. **Everything you export is true** — real employers, dates, degrees, skills, and outcomes you can defend in an interview.
-> 2. **You won't fabricate through this tool** — no invented experience, inflated metrics, or implied expertise you don't hold, including stuffing a posting's vocabulary into skills you lack. This covers asking Mira to generate such content as well as typing it in yourself.
+> 2. **You won't fabricate through this tool** — no invented experience, inflated metrics, or implied expertise you don't hold, including stuffing a posting's vocabulary into skills you lack. This covers asking an AI assistant to generate such content as well as typing it in yourself.
 > 3. **You understand why** — a job won with invented lines is a job you are not suited for and will struggle in, and each such offer is one a genuinely suitable candidate loses. Employers who discover dishonesty rescind offers and terminate hires.
 > 4. **The first-run sample workspace (Bob Smith) is placeholder data** — replace it with your own history before applying anywhere.
 > 5. **Check your institution's GenAI policy first.** Many universities and employers restrict AI use in applications. If yours bans it, do not use MCP features. Where AI use is allowed, use it fairly.

@@ -1,5 +1,37 @@
 # RELEASE NOTES
 
+## 0.3.0
+
+> **Plain-file workspaces, Mira leaves so your own agent can come, and a native Rust + Typst rewrite**
+
+`0.3.0` is a ground-up rebuild of Resume Tailor. Rather than listing every small UI tweak, here are the changes that actually change how you use the app — and what they mean for your workflow.
+
+### 1. Your workspace is now a real folder of files, not a hidden database
+
+- **What changed:** Previously, your workspace lived inside an app-managed virtual database (`electron/db.ts`). Now every workspace is a normal directory on disk made of plain TOML, Markdown, and JSON files: `master.toml`, pulse folders (e.g. `Cycle 2/`), and per-job folders containing `job.toml`, `jd.md`, `letter.md`, `snapshots/`, and `attachments/`.
+- **What it means for you:** Your resumes, cover letters, and application history are never trapped in an opaque database. You can inspect or edit any file in a text editor, version-control your job search with Git, sync it with iCloud/Dropbox, and recover your work even without the app installed.
+
+### 2. Mira leaves; your own agent comes (same tools & manuals over MCP)
+
+- **What changed:** The built-in Mira chat panel has been removed. In its place, Resume Tailor exposes two local MCP endpoints while the app is open — stdio (`resume-tailor mcp`) and an embedded Streamable HTTP server — providing the full tailoring toolset, visual page-preview inspection (`render_preview`), and the same bundled guidance manuals (`list_manuals` / `read_manual`).
+- **Why & what it means for you:** Many OAuth-backed AI subscriptions do not allow third-party embedded agents, and maintaining a custom in-app agent harness lags behind dedicated agents. Stepping back to MCP keeps Resume Tailor focused on fast, reliable job tailoring **without requiring AI or API keys**, while letting you connect whichever agent you already use (Claude Desktop, Claude Code, Cursor, Codex, etc.) and watch its edits happen live in the workbench.
+
+### 3. Native Rust + GPUI app with Typst PDF typesetting
+
+- **What changed:** The Electron + Vue 3 stack has been replaced by a native Rust + GPUI desktop app. PDF generation moved from browser print-to-PDF to native Typst compilation with MuPDF preview rendering, 4 resume templates + 3 cover letter templates (plus custom `.typ` templates), and 10 bundled open-source fonts. Rich fields accept standard Markdown and automatically escape Typst special characters.
+- **What it means for you:** Much faster startup and lower memory usage, plus identical, publication-grade PDF output across macOS, Linux, and Windows without browser print quirks or missing system fonts.
+
+### 4. Three-layer tailoring, immutable snapshots, and portable job archives
+
+- **What changed:** Workspaces now follow a 3-layer `Master -> Pulse -> Job` inheritance model (so an application cycle can share layout defaults while each job keeps only its field-level overrides). You can import a JD directly from a PDF, lock an immutable History snapshot (including custom template source) when you apply, and export/import single jobs as `.rtjob.json` archives with reconciliation against your Master resume.
+- **What it means for you:** Less repetitive formatting across an application cycle, an exact permanent record of what you sent to each employer, and clean sharing or moving of individual applications without duplicating Master entries.
+
+### 5. Licensing & migrating from v0.1–v0.2
+
+- **GNU AGPL v3:** Resume Tailor is now licensed under **AGPL-3.0-or-later** (matching bundled MuPDF). Full license text and bundled font licenses are viewable in-app under **Resume Tailor → Licenses & Notices…**.
+- **Bringing over an old workspace:** Export your workspace from the v0.1–v0.2 Electron/Vue app and import the `.zip` or `.json` archive via **File → Import Archive (.zip / .json)…**.
+- **Native builds:** Prebuilt binaries with `SHA256SUMS.txt` are published for macOS arm64 (`.dmg`), Linux amd64 (`.tar.gz`), and Windows amd64 (`.zip`).
+
 ## 0.2.3
 
 > **Archive tag, not a release — the last commit of the Vue app**
