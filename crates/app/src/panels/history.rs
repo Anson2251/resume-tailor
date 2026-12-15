@@ -185,48 +185,74 @@ impl Render for HistoryPanel {
                                             FluentIcon::ArrowDownload,
                                             theme.secondary_foreground,
                                         ))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let guard = this.state.lock().unwrap();
-                                            let snap = guard
-                                                .workspace
-                                                .jobs
-                                                .get(&(pulse_exp.clone(), handle_exp.clone()))
-                                                .and_then(|j| {
-                                                    j.snapshots.iter().find(|s| s.id == snap_id)
-                                                });
-                                            if let Some(s) = snap {
-                                                let ov = match &s.resume_template {
-                                                    TemplateProvenance::Custom {
-                                                        source, ..
-                                                    } => Some((
-                                                        source.as_str(),
-                                                        s.resume_template.clone(),
-                                                    )),
-                                                    TemplateProvenance::Builtin { .. } => None,
-                                                };
-                                                match guard.engine.compile_resume(&s.resume, ov) {
-                                                    Ok(pdf) => {
-                                                        let out = guard
-                                                            .store
-                                                            .job_dir(&pulse_exp, &handle_exp)
-                                                            .join(format!(
-                                                                "resume-{}.pdf",
-                                                                s.created_at.format("%Y%m%d-%H%M")
-                                                            ));
-                                                        let _ = resume_tailor_store::atomic::write_atomic(
-                                                            &out,
-                                                            &pdf.bytes,
-                                                        );
-                                                        this.status_msg = Some(format!(
-                                                            "Exported {}",
-                                                            out.display()
-                                                        ));
-                                                    }
-                                                    Err(e) => {
-                                                        this.status_msg =
-                                                            Some(format!("Export failed: {e}"));
-                                                    }
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let exported = {
+                                                let guard = this.state.lock().unwrap();
+                                                guard
+                                                    .workspace
+                                                    .jobs
+                                                    .get(&(pulse_exp.clone(), handle_exp.clone()))
+                                                    .and_then(|j| {
+                                                        j.snapshots.iter().find(|s| s.id == snap_id)
+                                                    })
+                                                    .map(|s| {
+                                                        let ov = match &s.resume_template {
+                                                            TemplateProvenance::Custom {
+                                                                source,
+                                                                ..
+                                                            } => Some((
+                                                                source.as_str(),
+                                                                s.resume_template.clone(),
+                                                            )),
+                                                            TemplateProvenance::Builtin { .. } => {
+                                                                None
+                                                            }
+                                                        };
+                                                        match guard
+                                                            .engine
+                                                            .compile_resume(&s.resume, ov)
+                                                        {
+                                                            Ok(pdf) => {
+                                                                let out = guard
+                                                                    .store
+                                                                    .job_dir(
+                                                                        &pulse_exp,
+                                                                        &handle_exp,
+                                                                    )
+                                                                    .join(format!(
+                                                                        "resume-{}.pdf",
+                                                                        s.created_at
+                                                                            .format("%Y%m%d-%H%M")
+                                                                    ));
+                                                                match resume_tailor_store::atomic::write_atomic(
+                                                                    &out,
+                                                                    &pdf.bytes,
+                                                                ) {
+                                                                    Ok(()) => {
+                                                                        Ok((out, pdf.page_count))
+                                                                    }
+                                                                    Err(e) => Err(e.to_string()),
+                                                                }
+                                                            }
+                                                            Err(e) => Err(e.to_string()),
+                                                        }
+                                                    })
+                                            };
+                                            match exported {
+                                                Some(Ok((out, page_count))) => {
+                                                    this.status_msg = Some(format!(
+                                                        "Exported {}",
+                                                        out.display()
+                                                    ));
+                                                    crate::panels::dialogs::handle_pdf_exported(
+                                                        out, page_count, window, cx,
+                                                    );
                                                 }
+                                                Some(Err(e)) => {
+                                                    this.status_msg =
+                                                        Some(format!("Export failed: {e}"));
+                                                }
+                                                None => {}
                                             }
                                             cx.notify();
                                         })),

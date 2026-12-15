@@ -1,10 +1,14 @@
+use crate::config;
 use crate::icons::{fluent_icon, FluentIcon};
-use crate::panels::dialogs::{open_confirm_delete_dialog, open_new_job_dialog};
+use crate::panels::dialogs::{
+    open_confirm_delete_dialog, open_new_job_dialog, open_rename_file_dialog,
+};
 use crate::panels::PreviewTarget;
 use crate::state::SharedAppState;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
@@ -648,11 +652,23 @@ impl Render for ExplorerPanel {
                                 )
                                 .children(pdfs.iter().enumerate().map(|(a_idx, pdf_path)| {
                                     let p = pdf_path.clone();
+                                    let p_rename = pdf_path.clone();
+                                    let p_reveal = pdf_path.clone();
+                                    let p_del = pdf_path.clone();
+                                    let add_pulse = jp.clone();
+                                    let add_handle = handle.clone();
+                                    let add_state = self.state.clone();
+                                    let weak_add = cx.entity().downgrade();
+                                    let weak_rename = cx.entity().downgrade();
+                                    let weak_del = cx.entity().downgrade();
                                     let fname = pdf_path
                                         .file_name()
                                         .and_then(|n| n.to_str())
                                         .unwrap_or("file.pdf")
                                         .to_string();
+                                    let fname_del = fname.clone();
+                                    let reveal_label =
+                                        format!("Reveal in {}", config::file_manager_name());
                                     div()
                                         .id(ElementId::Name(
                                             format!("job-att-{p_idx}-{j_idx}-{a_idx}").into(),
@@ -673,6 +689,128 @@ impl Render for ExplorerPanel {
                                                 cx,
                                             );
                                         }))
+                                        .context_menu(move |menu, _window, _cx| {
+                                            let p_rename = p_rename.clone();
+                                            let p_reveal = p_reveal.clone();
+                                            let p_del = p_del.clone();
+                                            let add_pulse = add_pulse.clone();
+                                            let add_handle = add_handle.clone();
+                                            let add_state = add_state.clone();
+                                            let weak_add = weak_add.clone();
+                                            let weak_rename = weak_rename.clone();
+                                            let weak_del = weak_del.clone();
+                                            let fname_del = fname_del.clone();
+                                            let reveal_label = reveal_label.clone();
+                                            menu.item(PopupMenuItem::new("Add File...").on_click(
+                                                move |_, _, cx| {
+                                                    let rx = cx.prompt_for_paths(PathPromptOptions {
+                                                        files: true,
+                                                        directories: false,
+                                                        multiple: true,
+                                                        prompt: Some(
+                                                            "Add file(s) to job folder".into(),
+                                                        ),
+                                                    });
+                                                    let job_dir = {
+                                                        let guard = add_state.lock().unwrap();
+                                                        guard
+                                                            .store
+                                                            .job_dir(&add_pulse, &add_handle)
+                                                    };
+                                                    let weak = weak_add.clone();
+                                                    cx.spawn(async move |cx| {
+                                                        let Ok(Ok(Some(paths))) = rx.await else {
+                                                            return;
+                                                        };
+                                                        let copied = cx
+                                                            .background_executor()
+                                                            .spawn(async move {
+                                                                let mut any = false;
+                                                                for src in paths {
+                                                                    let Some(name) = src
+                                                                        .file_name()
+                                                                        .and_then(|n| n.to_str())
+                                                                        .filter(|n| !n.trim().is_empty())
+                                                                    else {
+                                                                        continue;
+                                                                    };
+                                                                    if let Ok(bytes) =
+                                                                        std::fs::read(&src)
+                                                                    {
+                                                                        let dest =
+                                                                            job_dir.join(name);
+                                                                        if resume_tailor_store::atomic::write_atomic(
+                                                                            &dest, &bytes,
+                                                                        )
+                                                                        .is_ok()
+                                                                        {
+                                                                            any = true;
+                                                                        }
+                                                                    }
+                                                                }
+                                                                any
+                                                            })
+                                                            .await;
+                                                        if copied {
+                                                            let _ = cx.update(|cx| {
+                                                                let _ = weak.update(cx, |_, cx| {
+                                                                    cx.notify();
+                                                                });
+                                                            });
+                                                        }
+                                                    })
+                                                    .detach();
+                                                },
+                                            ))
+                                            .item(PopupMenuItem::new("Rename...").on_click(
+                                                move |_, window, cx| {
+                                                    let weak = weak_rename.clone();
+                                                    open_rename_file_dialog(
+                                                        p_rename.clone(),
+                                                        window,
+                                                        cx,
+                                                        move |_, _, cx| {
+                                                            let _ = weak.update(cx, |_, cx| {
+                                                                cx.notify();
+                                                            });
+                                                        },
+                                                    );
+                                                },
+                                            ))
+                                            .item(
+                                                PopupMenuItem::new(reveal_label).on_click(
+                                                    move |_, _, _| {
+                                                        config::reveal_in_file_manager(&p_reveal);
+                                                    },
+                                                ),
+                                            )
+                                            .separator()
+                                            .item(
+                                                PopupMenuItem::element(move |_window, cx| {
+                                                    div()
+                                                        .text_color(cx.theme().danger)
+                                                        .child("Delete...")
+                                                })
+                                                .on_click(move |_, window, cx| {
+                                                    let p_del = p_del.clone();
+                                                    let weak = weak_del.clone();
+                                                    open_confirm_delete_dialog(
+                                                        "Delete File?",
+                                                        format!("Delete \"{fname_del}\"?"),
+                                                        "This will permanently delete the file from disk.",
+                                                        "Delete",
+                                                        window,
+                                                        cx,
+                                                        move |_, cx| {
+                                                            let _ = std::fs::remove_file(&p_del);
+                                                            let _ = weak.update(cx, |_, cx| {
+                                                                cx.notify();
+                                                            });
+                                                        },
+                                                    );
+                                                },
+                                            ))
+                                        })
                                 })),
                         ),
                 );

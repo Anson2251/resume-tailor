@@ -1,10 +1,11 @@
 use crate::icons::{fluent_icon, FluentIcon};
 use crate::menu::{
-    About, CloseWindow, ImportArchive, ImportJobArchive, Minimize, NewJob, NewPulse, OpenMaster,
-    OpenWorkspace, ShowNotes, ShowPulses, ShowTemplates, ToggleFullScreen,
+    About, CloseWindow, ImportArchive, ImportJobArchive, Licenses, Minimize, NewJob, NewPulse,
+    OpenMaster, OpenWorkspace, ShowNotes, ShowPulses, ShowTemplates, ToggleFullScreen,
 };
 use crate::panels::dialogs::{
-    open_about_dialog, open_job_import_reconcile_dialog, open_new_cycle_dialog, open_new_job_dialog,
+    open_about_dialog, open_job_import_reconcile_dialog, open_licenses_dialog,
+    open_new_cycle_dialog, open_new_job_dialog,
 };
 use crate::panels::{
     CoverLetterPanel, CyclesPanel, DocumentEditorPanel, ExplorerAction, ExplorerPanel,
@@ -1116,6 +1117,9 @@ impl Render for WorkbenchView {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|_, _: &About, window, cx| {
                 open_about_dialog(window, cx);
+            }))
+            .on_action(cx.listener(|_, _: &Licenses, window, cx| {
+                open_licenses_dialog(window, cx);
             }))
             .on_action(cx.listener(|this, _: &NewPulse, window, cx| {
                 let weak_self = cx.entity().downgrade();

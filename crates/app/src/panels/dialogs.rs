@@ -1,3 +1,4 @@
+use crate::config::{self, RevealExportedPdf};
 use crate::icons::{fluent_icon, FluentIcon, APP_ICON_ASSET_PATH};
 use crate::state::SharedAppState;
 use chrono::Utc;
@@ -33,7 +34,7 @@ pub fn open_about_dialog(window: &mut Window, cx: &mut App) {
         let copy_text = copy_info.clone();
         dialog
             .title("About")
-            .w(px(380.0))
+            .w(px(480.0))
             .child(
                 div()
                     .py_2()
@@ -137,11 +138,47 @@ pub fn open_about_dialog(window: &mut Window, cx: &mut App) {
                                                     }),
                                             ),
                                     ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_color(theme.muted_foreground)
+                                            .child("Repository"),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("about-github-link")
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .text_color(theme.primary)
+                                            .cursor_pointer()
+                                            .hover(|s| s.underline())
+                                            .child(fluent_icon(FluentIcon::GitHub, theme.primary))
+                                            .child("Anson2251/resume-tailor")
+                                            .on_click(|_, _, cx| {
+                                                cx.open_url(
+                                                    "https://github.com/Anson2251/resume-tailor",
+                                                );
+                                            }),
+                                    ),
                             ),
                     ),
             )
             .footer(
                 DialogFooter::new()
+                    .child(
+                        Button::new("about-licenses")
+                            .label("Licenses…")
+                            .on_click(|_, window, cx| {
+                                window.close_dialog(cx);
+                                open_licenses_dialog(window, cx);
+                            }),
+                    )
                     .child(
                         Button::new("about-copy-version")
                             .label("Copy Version")
@@ -1459,6 +1496,558 @@ pub fn open_job_import_reconcile_dialog(
                             .primary()
                             .label("Import Job")
                             .on_click(move |_, window, cx| commit_btn(window, cx)),
+                    ),
+            )
+    });
+}
+
+struct RevealPdfDialogBody {
+    filename: String,
+    full_path: String,
+    page_count: usize,
+    file_manager: &'static str,
+    dont_ask_again: bool,
+}
+
+impl Render for RevealPdfDialogBody {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let checked = self.dont_ask_again;
+        let pages_label = if self.page_count == 1 {
+            "1 page".to_string()
+        } else {
+            format!("{} pages", self.page_count)
+        };
+
+        div()
+            .py_2()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.foreground)
+                    .child(format!(
+                        "Saved \"{}\" ({}). Reveal it in {}?",
+                        self.filename, pages_label, self.file_manager
+                    )),
+            )
+            .child(
+                div()
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded_md()
+                    .bg(theme.muted)
+                    .text_xs()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_color(theme.muted_foreground)
+                    .overflow_hidden()
+                    .child(self.full_path.clone()),
+            )
+            .child(
+                div()
+                    .id("reveal-pdf-dont-ask-checkbox")
+                    .pt_1()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dont_ask_again = !this.dont_ask_again;
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .size(px(15.0))
+                            .rounded(px(3.0))
+                            .border_1()
+                            .border_color(if checked { theme.primary } else { theme.input })
+                            .bg(if checked {
+                                theme.primary
+                            } else {
+                                theme.background
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme.primary_foreground)
+                            .when(checked, |d| d.child("✓")),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.foreground)
+                            .child("Don't ask me next time"),
+                    ),
+            )
+    }
+}
+
+/// Handle post-export reveal behavior according to the global app config:
+/// - `Always`: reveal immediately in Finder / File Explorer.
+/// - `Never`: do nothing.
+/// - `Ask`: open a confirmation dialog with a "Don't ask me next time" checkbox.
+pub fn handle_pdf_exported(
+    path: std::path::PathBuf,
+    page_count: usize,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    match config::get().reveal_exported_pdf {
+        RevealExportedPdf::Always => config::reveal_in_file_manager(&path),
+        RevealExportedPdf::Never => {}
+        RevealExportedPdf::Ask => open_reveal_exported_pdf_dialog(path, page_count, window, cx),
+    }
+}
+
+/// Ask whether to reveal an exported PDF in Finder / File Explorer, with a
+/// "Don't ask me next time" checkbox persisted to `<app_data_dir>/config.toml`.
+pub fn open_reveal_exported_pdf_dialog(
+    path: std::path::PathBuf,
+    page_count: usize,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let filename = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("document.pdf")
+        .to_string();
+    let full_path = path.display().to_string();
+    let file_manager = config::file_manager_name();
+
+    let body = cx.new(|_| RevealPdfDialogBody {
+        filename,
+        full_path,
+        page_count,
+        file_manager,
+        dont_ask_again: false,
+    });
+
+    let finish_reveal: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new({
+        let body = body.clone();
+        let path = path.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let dont_ask = body.read(cx).dont_ask_again;
+            if dont_ask {
+                let _ = config::update(|c| c.reveal_exported_pdf = RevealExportedPdf::Always);
+            }
+            window.close_dialog(cx);
+            config::reveal_in_file_manager(&path);
+        }
+    });
+
+    let finish_dismiss: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new({
+        let body = body.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let dont_ask = body.read(cx).dont_ask_again;
+            if dont_ask {
+                let _ = config::update(|c| c.reveal_exported_pdf = RevealExportedPdf::Never);
+            }
+            window.close_dialog(cx);
+        }
+    });
+
+    let reveal_label = format!("Reveal in {file_manager}");
+    let reveal_btn = finish_reveal.clone();
+    let reveal_ok = finish_reveal.clone();
+    let dismiss_btn = finish_dismiss.clone();
+
+    window.open_dialog(cx, move |dialog, _window, _cx| {
+        let reveal_btn = reveal_btn.clone();
+        let reveal_ok = reveal_ok.clone();
+        let dismiss_btn = dismiss_btn.clone();
+        let reveal_label = reveal_label.clone();
+        dialog
+            .title("PDF Exported")
+            .w(px(440.0))
+            .child(body.clone())
+            .on_ok(move |_, window, cx| {
+                reveal_ok(window, cx);
+                true
+            })
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("dismiss-reveal-pdf")
+                            .label("Not Now")
+                            .on_click(move |_, window, cx| dismiss_btn(window, cx)),
+                    )
+                    .child(
+                        Button::new("confirm-reveal-pdf")
+                            .primary()
+                            .label(reveal_label)
+                            .on_click(move |_, window, cx| reveal_btn(window, cx)),
+                    ),
+            )
+    });
+}
+
+struct RenameFileDialogBody {
+    input: Entity<InputState>,
+    error_msg: Option<String>,
+}
+
+impl Render for RenameFileDialogBody {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        div()
+            .py_2()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child("New file name"),
+            )
+            .child(Input::new(&self.input))
+            .when_some(self.error_msg.clone(), |d, err| {
+                d.child(div().text_xs().text_color(theme.danger).child(err))
+            })
+    }
+}
+
+/// Modal dialog to rename a file in place within its parent directory.
+pub fn open_rename_file_dialog(
+    path: std::path::PathBuf,
+    window: &mut Window,
+    cx: &mut App,
+    on_renamed: impl Fn(std::path::PathBuf, &mut Window, &mut App) + 'static,
+) {
+    let current_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+
+    let input = cx.new(|cx| {
+        let mut st = InputState::new(window, cx).placeholder("file.pdf");
+        st.set_value(current_name.clone(), window, cx);
+        st
+    });
+    let body = cx.new(|_| RenameFileDialogBody {
+        input: input.clone(),
+        error_msg: None,
+    });
+
+    let on_renamed = Rc::new(on_renamed);
+    let commit: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new({
+        let input = input.clone();
+        let body = body.clone();
+        let path = path.clone();
+        let current_name = current_name.clone();
+        let on_renamed = on_renamed.clone();
+        move |window: &mut Window, cx: &mut App| {
+            let raw = input.read(cx).value().trim().to_string();
+            let err = if raw.is_empty() {
+                Some("File name cannot be empty.".to_string())
+            } else if raw.contains('/') || raw.contains('\\') || raw == "." || raw == ".." {
+                Some("File name cannot contain path separators.".to_string())
+            } else if raw == current_name {
+                window.close_dialog(cx);
+                return;
+            } else {
+                let Some(parent) = path.parent() else {
+                    return;
+                };
+                let dest = parent.join(&raw);
+                if dest.exists() {
+                    Some(format!("A file named \"{raw}\" already exists."))
+                } else {
+                    match std::fs::rename(&path, &dest) {
+                        Ok(()) => {
+                            window.close_dialog(cx);
+                            on_renamed(dest, window, cx);
+                            return;
+                        }
+                        Err(e) => Some(format!("Rename failed: {e}")),
+                    }
+                }
+            };
+            if let Some(msg) = err {
+                body.update(cx, |b, cx| {
+                    b.error_msg = Some(msg);
+                    cx.notify();
+                });
+            }
+        }
+    });
+
+    let commit_btn = commit.clone();
+    let commit_ok = commit.clone();
+    window.open_dialog(cx, move |dialog, _window, _cx| {
+        let commit_btn = commit_btn.clone();
+        let commit_ok = commit_ok.clone();
+        dialog
+            .title("Rename File")
+            .w(px(400.0))
+            .child(body.clone())
+            .on_ok(move |_, window, cx| {
+                commit_ok(window, cx);
+                false
+            })
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("cancel-rename-file")
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(
+                        Button::new("confirm-rename-file")
+                            .primary()
+                            .label("Rename")
+                            .on_click(move |_, window, cx| commit_btn(window, cx)),
+                    ),
+            )
+    });
+}
+
+const AGPL_V3_NOTICES: &str = r"Resume Tailor
+Copyright (C) 2026 Heyan Zhu and Resume Tailor contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LicensesTab {
+    AppLicense,
+    FontLicenses,
+}
+
+struct LicensesDialogBody {
+    active_tab: LicensesTab,
+    selected_font: usize,
+}
+
+impl LicensesDialogBody {
+    fn current_text(&self) -> &'static str {
+        match self.active_tab {
+            LicensesTab::AppLicense => AGPL_V3_NOTICES,
+            LicensesTab::FontLicenses => {
+                let fonts = resume_tailor_render::bundled_font_licenses();
+                fonts
+                    .get(self.selected_font)
+                    .or_else(|| fonts.first())
+                    .map(|f| f.text)
+                    .unwrap_or("")
+            }
+        }
+    }
+}
+
+impl Render for LicensesDialogBody {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let fonts = resume_tailor_render::bundled_font_licenses();
+        let tab = self.active_tab;
+        let selected_font = self.selected_font.min(fonts.len().saturating_sub(1));
+
+        let tab_button = |id: &'static str, label: &'static str, target: LicensesTab| {
+            let active = tab == target;
+            div()
+                .id(id)
+                .px_3()
+                .py_1p5()
+                .rounded_md()
+                .text_xs()
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .bg(if active {
+                    theme.primary
+                } else {
+                    theme.muted
+                })
+                .text_color(if active {
+                    theme.primary_foreground
+                } else {
+                    theme.muted_foreground
+                })
+                .cursor_pointer()
+                .child(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.active_tab = target;
+                    cx.notify();
+                }))
+        };
+
+        let mut content = div()
+            .py_2()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(tab_button(
+                        "licenses-tab-gpl",
+                        "License (AGPL-3.0)",
+                        LicensesTab::AppLicense,
+                    ))
+                    .child(tab_button(
+                        "licenses-tab-fonts",
+                        "Font Licenses",
+                        LicensesTab::FontLicenses,
+                    )),
+            );
+
+        match tab {
+            LicensesTab::AppLicense => {
+                content = content
+                    .child(
+                        div()
+                            .id("gpl-license-scroll")
+                            .h(px(380.0))
+                            .w_full()
+                            .p_3()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.background)
+                            .overflow_y_scrollbar()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_family(theme.mono_font_family.clone())
+                                    .text_color(theme.foreground)
+                                    .child(AGPL_V3_NOTICES),
+                            ),
+                    );
+            }
+            LicensesTab::FontLicenses => {
+                let current = &fonts[selected_font];
+                content = content
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1p5()
+                            .children(fonts.iter().enumerate().map(|(idx, f)| {
+                                let is_sel = idx == selected_font;
+                                div()
+                                    .id(ElementId::Name(format!("font-lic-tab-{idx}").into()))
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_sm()
+                                    .border_1()
+                                    .border_color(if is_sel {
+                                        theme.primary
+                                    } else {
+                                        theme.border
+                                    })
+                                    .bg(if is_sel {
+                                        theme.primary.opacity(0.14)
+                                    } else {
+                                        theme.background
+                                    })
+                                    .text_xs()
+                                    .text_color(if is_sel {
+                                        theme.foreground
+                                    } else {
+                                        theme.muted_foreground
+                                    })
+                                    .cursor_pointer()
+                                    .child(f.family)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.selected_font = idx;
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_xs()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.foreground)
+                                    .child(current.family),
+                            )
+                            .child(
+                                div()
+                                    .font_family(theme.mono_font_family.clone())
+                                    .text_color(theme.muted_foreground)
+                                    .child(current.spdx),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("font-license-scroll")
+                            .h(px(320.0))
+                            .w_full()
+                            .p_3()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(theme.border)
+                            .bg(theme.background)
+                            .overflow_y_scrollbar()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_family(theme.mono_font_family.clone())
+                                    .text_color(theme.foreground)
+                                    .child(current.text),
+                            ),
+                    );
+            }
+        }
+
+        content
+    }
+}
+
+/// Opens the tabbed Licenses & Legal Notices modal dialog (GNU AGPL v3 + bundled font licenses).
+pub fn open_licenses_dialog(window: &mut Window, cx: &mut App) {
+    let body = cx.new(|_| LicensesDialogBody {
+        active_tab: LicensesTab::AppLicense,
+        selected_font: 0,
+    });
+    let body_copy = body.clone();
+
+    window.open_dialog(cx, move |dialog, _window, _cx| {
+        let body_copy = body_copy.clone();
+        dialog
+            .title("Licenses & Notices")
+            .w(px(680.0))
+            .child(body.clone())
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        Button::new("licenses-copy-text")
+                            .label("Copy License Text")
+                            .on_click(move |_, _, cx| {
+                                let text = body_copy.read(cx).current_text();
+                                cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+                            }),
+                    )
+                    .child(
+                        Button::new("licenses-close")
+                            .primary()
+                            .label("Close")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
                     ),
             )
     });

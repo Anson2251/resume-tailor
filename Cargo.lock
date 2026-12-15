@@ -6812,8 +6812,10 @@ dependencies = [
  "resume-tailor-mcp",
  "resume-tailor-render",
  "resume-tailor-store",
+ "serde",
  "serde_json",
  "tokio",
+ "toml 0.8.23",
  "uuid",
 ]
 

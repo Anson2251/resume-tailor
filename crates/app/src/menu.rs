@@ -5,6 +5,7 @@ gpui_kit::actions!(
     resume_tailor,
     [
         About,
+        Licenses,
         Quit,
         Hide,
         HideOthers,
@@ -52,6 +53,7 @@ pub fn init_os_menu(cx: &mut App) {
     cx.set_menus(vec![
         Menu::new("Resume Tailor").items([
             MenuItem::action("About Resume Tailor", About),
+            MenuItem::action("Licenses & Notices…", Licenses),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),

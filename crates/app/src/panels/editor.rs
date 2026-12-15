@@ -799,39 +799,53 @@ impl Render for DocumentEditorPanel {
                                 FluentIcon::ArrowDownload,
                                 theme.secondary_foreground,
                             ))
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Scope::Job { pulse, handle } = &scope_for_exp {
-                                    let guard = this.state.lock().unwrap();
-                                    if let Some(job) = guard
-                                        .workspace
-                                        .jobs
-                                        .get(&(pulse.clone(), handle.clone()))
-                                    {
-                                        let eff = resolve_resume(
-                                            &guard.workspace.master,
-                                            guard.workspace.pulses.get(pulse),
-                                            Some(job),
-                                        );
-                                        match guard.engine.compile_resume(&eff, None) {
-                                            Ok(pdf) => {
-                                                let out_path = guard
-                                                    .store
-                                                    .job_dir(pulse, handle)
-                                                    .join("resume.pdf");
-                                                let _ = resume_tailor_store::atomic::write_atomic(
-                                                    &out_path,
-                                                    &pdf.bytes,
+                                    let exported = {
+                                        let guard = this.state.lock().unwrap();
+                                        guard
+                                            .workspace
+                                            .jobs
+                                            .get(&(pulse.clone(), handle.clone()))
+                                            .map(|job| {
+                                                let eff = resolve_resume(
+                                                    &guard.workspace.master,
+                                                    guard.workspace.pulses.get(pulse),
+                                                    Some(job),
                                                 );
-                                                this.status_msg = Some(format!(
-                                                    "Exported {} ({} page(s))",
-                                                    out_path.display(),
-                                                    pdf.page_count
-                                                ));
-                                            }
-                                            Err(e) => {
-                                                this.status_msg = Some(format!("Export failed: {e}"));
-                                            }
+                                                match guard.engine.compile_resume(&eff, None) {
+                                                    Ok(pdf) => {
+                                                        let out_path = guard
+                                                            .store
+                                                            .job_dir(pulse, handle)
+                                                            .join("resume.pdf");
+                                                        match resume_tailor_store::atomic::write_atomic(
+                                                            &out_path,
+                                                            &pdf.bytes,
+                                                        ) {
+                                                            Ok(()) => Ok((out_path, pdf.page_count)),
+                                                            Err(e) => Err(e.to_string()),
+                                                        }
+                                                    }
+                                                    Err(e) => Err(e.to_string()),
+                                                }
+                                            })
+                                    };
+                                    match exported {
+                                        Some(Ok((out_path, page_count))) => {
+                                            this.status_msg = Some(format!(
+                                                "Exported {} ({} page(s))",
+                                                out_path.display(),
+                                                page_count
+                                            ));
+                                            crate::panels::dialogs::handle_pdf_exported(
+                                                out_path, page_count, window, cx,
+                                            );
                                         }
+                                        Some(Err(e)) => {
+                                            this.status_msg = Some(format!("Export failed: {e}"));
+                                        }
+                                        None => {}
                                     }
                                     cx.notify();
                                 }

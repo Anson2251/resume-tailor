@@ -1,3 +1,4 @@
+mod config;
 mod icons;
 mod menu;
 mod panels;
@@ -103,6 +104,7 @@ fn main() {
     }
 
     // Default: launch the GPUI desktop workbench with embedded IPC + Streamable HTTP MCP servers.
+    config::init();
     let gui_args = &args[1..];
     let workspace_dir = first_positional_arg(gui_args, &["--mcp-http", "--mcp-http-path"])
         .map(PathBuf::from)

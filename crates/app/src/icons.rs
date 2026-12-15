@@ -25,6 +25,7 @@ pub enum FluentIcon {
     MailRead,
     Briefcase,
     Subtract,
+    GitHub,
 }
 
 impl FluentIcon {
@@ -52,6 +53,7 @@ impl FluentIcon {
             Self::MailRead => "fluent/mail_read.svg",
             Self::Briefcase => "fluent/briefcase.svg",
             Self::Subtract => "fluent/subtract.svg",
+            Self::GitHub => "fluent/github.svg",
         }
     }
 
@@ -79,10 +81,11 @@ impl FluentIcon {
             Self::MailRead => include_bytes!("../assets/icons/mail_read.svg"),
             Self::Briefcase => include_bytes!("../assets/icons/briefcase.svg"),
             Self::Subtract => include_bytes!("../assets/icons/subtract.svg"),
+            Self::GitHub => include_bytes!("../assets/icons/github.svg"),
         }
     }
 
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::Add,
         Self::ArrowUp,
         Self::ArrowDown,
@@ -105,6 +108,7 @@ impl FluentIcon {
         Self::MailRead,
         Self::Briefcase,
         Self::Subtract,
+        Self::GitHub,
     ];
 }
 

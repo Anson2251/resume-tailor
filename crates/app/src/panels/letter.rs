@@ -313,39 +313,53 @@ impl Render for CoverLetterPanel {
                     .text_color(theme.primary_foreground)
                     .cursor_pointer()
                     .child("Export Cover Letter PDF")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let guard = this.state.lock().unwrap();
-                        if let Some(j) = guard
-                            .workspace
-                            .jobs
-                            .get(&(this.pulse.clone(), this.handle.clone()))
-                        {
-                            let eff = resolve_letter(
-                                &guard.workspace.master,
-                                guard.workspace.pulses.get(&this.pulse),
-                                j,
-                                Utc::now(),
-                            );
-                            match guard.engine.compile_letter(&eff, None) {
-                                Ok(pdf) => {
-                                    let out = guard
-                                        .store
-                                        .job_dir(&this.pulse, &this.handle)
-                                        .join("cover-letter.pdf");
-                                    let _ = resume_tailor_store::atomic::write_atomic(
-                                        &out,
-                                        &pdf.bytes,
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let exported = {
+                            let guard = this.state.lock().unwrap();
+                            guard
+                                .workspace
+                                .jobs
+                                .get(&(this.pulse.clone(), this.handle.clone()))
+                                .map(|j| {
+                                    let eff = resolve_letter(
+                                        &guard.workspace.master,
+                                        guard.workspace.pulses.get(&this.pulse),
+                                        j,
+                                        Utc::now(),
                                     );
-                                    this.status_msg = Some(format!(
-                                        "Exported {} ({} page(s))",
-                                        out.display(),
-                                        pdf.page_count
-                                    ));
-                                }
-                                Err(e) => {
-                                    this.status_msg = Some(format!("Export failed: {e}"));
-                                }
+                                    match guard.engine.compile_letter(&eff, None) {
+                                        Ok(pdf) => {
+                                            let out = guard
+                                                .store
+                                                .job_dir(&this.pulse, &this.handle)
+                                                .join("cover-letter.pdf");
+                                            match resume_tailor_store::atomic::write_atomic(
+                                                &out,
+                                                &pdf.bytes,
+                                            ) {
+                                                Ok(()) => Ok((out, pdf.page_count)),
+                                                Err(e) => Err(e.to_string()),
+                                            }
+                                        }
+                                        Err(e) => Err(e.to_string()),
+                                    }
+                                })
+                        };
+                        match exported {
+                            Some(Ok((out, page_count))) => {
+                                this.status_msg = Some(format!(
+                                    "Exported {} ({} page(s))",
+                                    out.display(),
+                                    page_count
+                                ));
+                                crate::panels::dialogs::handle_pdf_exported(
+                                    out, page_count, window, cx,
+                                );
                             }
+                            Some(Err(e)) => {
+                                this.status_msg = Some(format!("Export failed: {e}"));
+                            }
+                            None => {}
                         }
                         cx.notify();
                     })),
@@ -411,7 +425,7 @@ impl Render for CoverLetterPanel {
 
         // Card 3: Letter body (Markdown)
         cards = cards.child(
-            card_shell(&theme, "LETTER BODY", Some("Markdown · letter.typ"))
+            card_shell(&theme, "LETTER BODY", Some("Markdown · letter.md"))
                 .child(Textarea::new(&self.body_input)),
         );
 
