@@ -422,3 +422,122 @@ fn end_to_end_ipc_bridge_dispatch_ordering_dry_run_and_pdf_export() {
     let style = layout.result.unwrap()["style"].clone();
     assert_eq!(style["columns"]["value"], "2");
 }
+
+#[test]
+fn manual_tools_list_and_read_over_ipc() {
+    let dir = TempDir::new_in("/tmp").unwrap();
+    let ws_dir = dir.path().join("MANUALS");
+    let sock = dir.path().join("gui.sock");
+
+    let store = WorkspaceStore::new(&ws_dir);
+    let (_, ws) = store.init().unwrap();
+    let state = Arc::new(Mutex::new(ws));
+    let state_srv = state.clone();
+    let store_srv = store.clone();
+
+    let _server = IpcServer::start(&sock, move |req| {
+        let mut guard = state_srv.lock().unwrap();
+        let engine = RenderEngine::new(None);
+        match dispatch_tool(&mut guard, &store_srv, &engine, None, &req.tool, &req.arguments) {
+            Ok(val) => IpcResponse {
+                id: req.id,
+                ok: true,
+                result: Some(val),
+                error: None,
+            },
+            Err(err) => IpcResponse {
+                id: req.id,
+                ok: false,
+                result: None,
+                error: Some(err),
+            },
+        }
+    })
+    .unwrap();
+
+    let client = IpcClient::new(&sock);
+
+    // 1. list_manuals returns all 5 bundled manuals.
+    let listed = client.call(1, "list_manuals", json!({})).unwrap();
+    assert!(listed.ok, "{listed:?}");
+    let items = listed.result.unwrap()["manuals"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(items.len(), 5);
+    assert!(items.iter().any(|m| m["name"] == "resume-tailor-system"));
+    assert!(items.iter().any(|m| m["name"] == "cover-letter-writer"));
+    assert!(items.iter().any(|m| m["name"] == "skill-brainstorm"));
+    assert!(items.iter().any(|m| m["name"] == "resume-answer-sheet"));
+    assert!(items.iter().any(|m| m["name"] == "humanizer"));
+
+    // 2. read_manual returns full body and metadata for a valid manual.
+    let sys = client
+        .call(2, "read_manual", json!({ "name": "resume-tailor-system" }))
+        .unwrap();
+    assert!(sys.ok, "{sys:?}");
+    let sys_val = sys.result.unwrap();
+    assert_eq!(sys_val["name"], "resume-tailor-system");
+    let body = sys_val["body"].as_str().unwrap();
+    assert!(body.contains("Master -> Pulse -> Job"));
+    assert!(body.contains("set_item_field"));
+    assert_eq!(sys_val["chars"].as_u64().unwrap() as usize, body.chars().count());
+
+    // 3. read_manual returns a helpful error for unknown or empty names.
+    let unknown = client
+        .call(3, "read_manual", json!({ "name": "does-not-exist" }))
+        .unwrap();
+    assert!(!unknown.ok);
+    let err = unknown.error.unwrap();
+    assert!(err.contains("Unknown manual"));
+    assert!(err.contains("humanizer"));
+
+    let missing = client.call(4, "read_manual", json!({})).unwrap();
+    assert!(!missing.ok);
+    assert!(missing.error.unwrap().contains("Manual name is required"));
+
+    // 4. Contextual _hint on get_effective_resume and get_jd.
+    assert!(client.call(5, "create_pulse", json!({ "name": "P1" })).unwrap().ok);
+    assert!(
+        client
+            .call(6, "create_job", json!({ "pulse": "P1", "handle": "j1" }))
+            .unwrap()
+            .ok
+    );
+
+    let thin_res = client
+        .call(7, "get_effective_resume", json!({ "pulse": "P1", "handle": "j1" }))
+        .unwrap();
+    assert!(thin_res.ok);
+    assert!(thin_res.result.unwrap()["_hint"]
+        .as_str()
+        .unwrap()
+        .contains("skill-brainstorm"));
+
+    let empty_jd = client
+        .call(8, "get_jd", json!({ "pulse": "P1", "handle": "j1" }))
+        .unwrap();
+    assert!(empty_jd.ok);
+    assert!(empty_jd.result.unwrap()["_hint"]
+        .as_str()
+        .unwrap()
+        .contains("No JD is saved"));
+
+    assert!(
+        client
+            .call(
+                9,
+                "set_jd",
+                json!({ "pulse": "P1", "handle": "j1", "text": "Looking for a Rust engineer" })
+            )
+            .unwrap()
+            .ok
+    );
+    let filled_jd = client
+        .call(10, "get_jd", json!({ "pulse": "P1", "handle": "j1" }))
+        .unwrap();
+    assert!(filled_jd.ok);
+    let jd_hint = filled_jd.result.unwrap()["_hint"].as_str().unwrap().to_string();
+    assert!(jd_hint.contains("cover-letter-writer"));
+    assert!(jd_hint.contains("humanizer"));
+}

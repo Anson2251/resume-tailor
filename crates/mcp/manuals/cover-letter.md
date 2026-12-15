@@ -11,10 +11,10 @@ Your job is to produce a cover letter that a busy hiring manager will actually f
 
 ## Related manuals
 
-- `resume-tailor-system` — letter fields, tools, and what Mira can and cannot change.
+- `resume-tailor-system` — workspace model, letter fields, and MCP tools (`set_letter`, `render_preview`, `export_pdf`).
 - `resume-answer-sheet` §6 — cover letters answer "why us, why now", not "what have you done"; use it for material selection.
 - `skill-brainstorm` — when the personal angle ("why this role?") is thin, excavate it with probes.
-- `humanizer` — run the finished draft through it before proposing; structure stays here, wording polish there.
+- `humanizer` — run the finished draft through it before saving; structure stays here, wording polish there.
 
 ## Core principles
 
@@ -106,7 +106,7 @@ Notice the difference from the "telling" version:
 
 #### What belongs here (and what stays on the resume)
 
-Assume the hiring manager has the resume open next to the letter. Metrics, titles, and scope already live there — repeating them wastes the letter's only advantage: it can explain _judgment_. For each example, keep the result on the resume and put the reasoning here: why this stack or tool over the alternatives, why this pattern or design, what constraint forced the trade-off, what you'd choose differently next time. That material is rarely written down — ask the user for it directly ("why did you pick X over Y?", "what broke that made you choose Z?"), and check the Notebook for saved project background before asking. A body paragraph that only restates resume bullets is answering the wrong exam (see `resume-answer-sheet` §6).
+Assume the hiring manager has the resume open next to the letter. Metrics, titles, and scope already live there — repeating them wastes the letter's only advantage: it can explain _judgment_. For each example, keep the result on the resume and put the reasoning here: why this stack or tool over the alternatives, why this pattern or design, what constraint forced the trade-off, what you'd choose differently next time. That material is rarely written down — ask the user for it directly ("why did you pick X over Y?", "what broke that made you choose Z?"), and call `list_notes` to check saved workspace notes before asking. A body paragraph that only restates resume bullets is answering the wrong exam (see `resume-answer-sheet` §6).
 
 #### Closing (two to three sentences)
 
@@ -204,9 +204,15 @@ Before returning a draft, verify:
 - [ ] The tone matches the posting's register
 - [ ] Nothing claims a skill the candidate can't back up in an interview
 
-## Output format
+## Output format & MCP workflow
 
-Produce the cover letter as plain prose, formatted for sending:
+When working inside Resume Tailor:
+
+1. Read context first with `get_jd`, `get_effective_resume`, and `list_notes`.
+2. Save the Markdown letter body (and optional `signoff` / `show_re_line`) with `set_letter(pulse, handle, body, ...)`. Sender contact renders live from Master, and recipient/Re-line metadata comes from the job — do not duplicate the header or signature block inside `body`.
+3. Visually check layout and 1-page fit with `render_preview(kind: "letter", pulse, handle)` and verify with `export_pdf(pulse, handle, kind: "letter")`.
+
+When outputting a standalone plain-text letter outside the app, format it for sending:
 
 ```
 [Candidate Name]
@@ -245,3 +251,7 @@ Alongside the letter, provide a short note to the user (outside the letter itsel
 - Don't write a generic letter and pretend it's tailored. Hiring managers can tell.
 - Don't invent experience. If the evidence isn't there, say so and help the user find an honest alternative.
 - Don't ignore the posting's language. Mirroring it is not cheating; it's how you prove you read it.
+
+## Source
+
+Based on the cover letter strategy from University of Waterloo Co-operative and Experiential Education (CEE) workshop slides, adapted here for Resume Tailor's MCP workflow.

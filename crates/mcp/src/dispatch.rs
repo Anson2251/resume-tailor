@@ -1,3 +1,4 @@
+use crate::manuals::{available_manual_names, get_manual, manuals};
 use crate::readable_id::{decode_id, encode_json_uuids};
 use base64::Engine as _;
 use chrono::Utc;
@@ -106,7 +107,7 @@ pub fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "set_resume_header",
-            "Set or reset the resume's `title` and/or `summary` at master or job scope. `summary` uses standard Markdown (**bold**, *italic*, [text](url), - bullets); characters like ~, $, #, @, < are rendered literally. Pass `reset_title: true` or `reset_summary: true` on a job to inherit from master.",
+            "Set or reset the resume's `title` and/or `summary` at master or job scope. `summary` uses standard Markdown (**bold**, *italic*, [text](url), - bullets); characters like ~, $, #, @, < are rendered literally. Pass `reset_title: true` or `reset_summary: true` on a job to inherit from master. For student/new-grad or generic drafts, call `read_manual('resume-answer-sheet')`; polish AI-sounding prose with `read_manual('humanizer')`.",
             json!({
                 "type": "object",
                 "required": ["scope"],
@@ -121,7 +122,7 @@ pub fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "set_item_field",
-            "Set a field on a resume item (use `set_resume_header` for resume title/summary). Scope is explicit: {kind:'job', pulse, handle} writes a job override (auto-dropped if equal to master); {kind:'master'} edits master directly (supports dry_run:true for impact report). Rich fields (bullets, details, items, body) use standard Markdown (**bold**, *italic*, [text](url), - bullets); characters like ~, $, #, @, < are rendered literally.",
+            "Set a field on a resume item (use `set_resume_header` for resume title/summary). Scope is explicit: {kind:'job', pulse, handle} writes a job override (auto-dropped if equal to master); {kind:'master'} edits master directly (supports dry_run:true for impact report). Rich fields (bullets, details, items, body) use standard Markdown (**bold**, *italic*, [text](url), - bullets); characters like ~, $, #, @, < are rendered literally. For student/new-grad or unquantified bullets, call `read_manual('resume-answer-sheet')`; polish AI-sounding prose with `read_manual('humanizer')`.",
             json!({
                 "type": "object",
                 "required": ["scope", "item_id", "field", "value"],
@@ -165,7 +166,7 @@ pub fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "add_item",
-            "Add a new item to master. Set hidden_by_default:true for niche/one-off items that should stay hidden everywhere until explicitly turned on with show_items.",
+            "Add a new item to master. Set hidden_by_default:true for niche/one-off items that should stay hidden everywhere until explicitly turned on with show_items. If the resume is thin or the user is unsure what to add, call `read_manual('skill-brainstorm')` first.",
             json!({
                 "type": "object",
                 "required": ["section", "fields"],
@@ -288,7 +289,7 @@ pub fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "set_letter",
-            "Update a job's cover letter body (Markdown) and optional signoff/show_re_line.",
+            "Update a job's cover letter body (Markdown) and optional signoff/show_re_line. Before drafting for the first time in a session, call `read_manual('cover-letter-writer')`, and polish wording with `read_manual('humanizer')`.",
             json!({
                 "type": "object",
                 "required": ["pulse", "handle"],
@@ -383,6 +384,25 @@ pub fn tool_definitions() -> Vec<Value> {
                     "handle": { "type": "string", "description": "Job handle (shorthand when omitting `scope`)." },
                     "page": { "type": "integer", "minimum": 1, "description": "Optional 1-based page number; omit to render all pages (up to 4)." },
                     "dpi": { "type": "number", "minimum": 72, "maximum": 216, "description": "Render resolution in DPI (default: 144)." }
+                }
+            }),
+        ),
+        tool_def(
+            "list_manuals",
+            "List bundled Resume Tailor guidance manuals (name, description, character count). Call `read_manual` with a manual's exact name to load its full guidance.",
+            json!({ "type": "object", "properties": {} }),
+        ),
+        tool_def(
+            "read_manual",
+            "Read one bundled Resume Tailor manual by exact name. Call BEFORE drafting, troubleshooting, or answering software questions (read each relevant manual at most once per session): 'resume-tailor-system' (app/tool mechanics, pulses, overrides, layout), 'cover-letter-writer' (before drafting or editing any cover letter), 'skill-brainstorm' (thin resume, empty section, or user has no ideas), 'resume-answer-sheet' (student/new-grad resume or unquantified/generic bullets), 'humanizer' (before saving bullets, summary, or cover letter prose that sounds AI-written).",
+            json!({
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "description": "Exact manual name (e.g. 'resume-tailor-system', 'cover-letter-writer', 'skill-brainstorm', 'resume-answer-sheet', 'humanizer')."
+                    }
                 }
             }),
         ),
@@ -484,7 +504,26 @@ fn dispatch_tool_inner(
                 .get(&(pulse.clone(), handle.clone()))
                 .ok_or_else(|| format!("job not found: {pulse}/{handle}"))?;
             let eff = resolve_resume(&ws.master, ws.pulses.get(&pulse), Some(j));
-            serde_json::to_value(&eff).map_err(|e| e.to_string())
+            let visible_items: usize = eff
+                .sections
+                .iter()
+                .map(|s| s.items.iter().filter(|i| i.visible).count())
+                .sum();
+            let has_exp_or_proj = eff
+                .sections
+                .iter()
+                .filter(|s| matches!(s.id.0.as_str(), "experience" | "projects"))
+                .any(|s| s.items.iter().any(|i| i.visible));
+            let hint = if visible_items <= 2 || !has_exp_or_proj {
+                "Thin resume detected — call read_manual('skill-brainstorm') to excavate real experience before adding items, or read_manual('resume-answer-sheet') for JD-mapped tailoring."
+            } else {
+                "When tailoring bullets or summary, consider read_manual('resume-answer-sheet') (if student/new-grad or unquantified) and read_manual('humanizer') before saving."
+            };
+            let mut val = serde_json::to_value(&eff).map_err(|e| e.to_string())?;
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("_hint".into(), json!(hint));
+            }
+            Ok(val)
         }
 
         "get_jd" => {
@@ -493,9 +532,15 @@ fn dispatch_tool_inner(
                 .jobs
                 .get(&(pulse.clone(), handle.clone()))
                 .ok_or_else(|| format!("job not found: {pulse}/{handle}"))?;
+            let hint = if j.jd.trim().is_empty() {
+                "No JD is saved yet — ask the user for the posting text and save it with set_jd before tailoring."
+            } else {
+                "For tailoring or cover letter drafting, call read_manual('resume-answer-sheet'), read_manual('cover-letter-writer'), and read_manual('humanizer') (once per session as relevant)."
+            };
             Ok(json!({
                 "posting": j.posting,
                 "jd": j.jd,
+                "_hint": hint,
             }))
         }
 
@@ -1257,6 +1302,46 @@ fn dispatch_tool_inner(
                 "field_errors": field_errors,
                 "warnings": preview.warnings,
                 "_mcp_images": images,
+            }))
+        }
+
+        "list_manuals" => {
+            let items: Vec<Value> = manuals()
+                .iter()
+                .map(|m| {
+                    json!({
+                        "name": m.name,
+                        "description": m.description,
+                        "chars": m.chars,
+                    })
+                })
+                .collect();
+            Ok(json!({ "manuals": items }))
+        }
+
+        "read_manual" => {
+            let name = args
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if name.is_empty() {
+                return Err(format!(
+                    "Manual name is required. Available: {}.",
+                    available_manual_names()
+                ));
+            }
+            let Some(manual) = get_manual(name) else {
+                return Err(format!(
+                    "Unknown manual \"{name}\". Available: {}.",
+                    available_manual_names()
+                ));
+            };
+            Ok(json!({
+                "name": manual.name,
+                "description": manual.description,
+                "chars": manual.chars,
+                "body": manual.body,
             }))
         }
 

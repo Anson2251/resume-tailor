@@ -32,17 +32,17 @@ pub fn get_prompt(name: &str) -> Result<Value, String> {
         }
         "tailor_job" => {
             "1. Call `get_jd` and `get_effective_resume` for the target `{pulse, handle}`.\n\
-             2. Map concrete evidence from master (and `list_notes`) to JD requirements. Never invent facts, metrics, or skills — ask the user when evidence is missing.\n\
+             2. Map concrete evidence from master (and `list_notes`) to JD requirements. Never invent facts, metrics, or skills — ask the user when evidence is missing (use `read_manual('skill-brainstorm')` if thin, or `read_manual('resume-answer-sheet')` for student/new-grad or unquantified drafts).\n\
              3. Tailor the headline/summary with `set_resume_header`, reorder relevant items/sections with `move_item` / `move_section` (using `top`, `bottom`, `before:<id>`, `after:<id>`), and hide irrelevant ones with `hide_items`.\n\
-             4. Rewrite bullets using `set_item_field` (scope: job) in standard Markdown.\n\
-             5. Draft the cover letter with `set_letter`, visually inspect with `render_preview`, and run `export_pdf` to check page count and field diagnostics."
+             4. Rewrite bullets using `set_item_field` (scope: job) in standard Markdown, and polish AI-sounding prose with `read_manual('humanizer')`.\n\
+             5. Draft the cover letter with `set_letter` (see `read_manual('cover-letter-writer')`), visually inspect with `render_preview`, and run `export_pdf` to check page count and field diagnostics."
         }
         "cover_letter_craft" => {
-            "Write direct, specific cover letters grounded in real project/work outcomes:\n\
+            "Write direct, specific cover letters grounded in real project/work outcomes (call `read_manual('cover-letter-writer')` and `read_manual('humanizer')` for full guidance):\n\
              - Open with the role and one concrete reason you fit — no generic 'I am thrilled to apply' fluff.\n\
              - Use 2-3 short paragraphs or 2-3 crisp bullets tying specific past work to the JD.\n\
              - Avoid AI tells: not-X-but-Y contrasts, inflated claims, forced triads, and buzzword chains.\n\
-             - Keep to 1 page and verify with `export_pdf(kind: 'letter')`."
+             - Keep to 1 page and verify with `render_preview(kind: 'letter')` and `export_pdf(kind: 'letter')`."
         }
         other => return Err(format!("unknown prompt: {other}")),
     };

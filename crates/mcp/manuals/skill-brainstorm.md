@@ -9,7 +9,7 @@ Use this manual when the user is stuck at the blank page: thin resume, empty sec
 
 ## Related manuals
 
-- `resume-tailor-system` — which tools create entries and what Mira can change.
+- `resume-tailor-system` — which MCP tools create/edit entries and how Master -> Pulse -> Job works.
 - `resume-answer-sheet` — excavated facts feed its inventory (step ①) and JD mapping (steps ②–③).
 - `cover-letter-writer` — confirmed personal angles ("why this role") become the opening hook.
 - `humanizer` — polish wording only after the user confirms the facts.
@@ -25,7 +25,7 @@ Use this manual when the user is stuck at the blank page: thin resume, empty sec
 
 ### Step 1: Find the gap
 
-- Call `read_resume` first. Name which section is thin and what the target JD (if attached) asks for that the resume doesn't show.
+- Call `get_effective_resume` (or `get_master`) and `list_notes` first, plus `get_jd` if working on a job. Name which section is thin and what the target JD asks for that the resume doesn't show.
 - If no JD is attached, say so and brainstorm transferable material generally — don't guess at a posting.
 
 ### Step 2: Excavate with probes
@@ -67,7 +67,8 @@ Tell the user the mapping explicitly ("this becomes a project entry; that become
 
 ### Step 4: Draft only after confirmation
 
-- Once the user confirms facts, draft concise markdown bullets via `propose_bullet_rewrite` (existing items) or create the entry directly with `add_experience_item` / `add_project_item` (new experience/project — user-confirmed facts only). For other new items (education, skills, custom sections), tell them the exact fields to create in the form.
+- Once the user confirms facts, draft concise Markdown bullets via `set_item_field` (existing items, at `master` or `job` scope) or create a new Master entry with `add_item` (`section`: `experience`, `projects`, `education`, or `skills`; use `hidden_by_default: true` for niche/one-off items and then enable them on the target job with `show_items`). For custom sections, tell the user the exact fields to add in the GUI.
+- Save reusable background, trade-offs, or extra stories to workspace notes with `set_note` so they stay available for future tailoring and cover letters.
 - Mark anything unconfirmed as `[needs your input]` rather than smoothing over it.
 
 ## Output format

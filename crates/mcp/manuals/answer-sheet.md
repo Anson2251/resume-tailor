@@ -14,12 +14,12 @@ You are reading this via `read_manual`. Treat the guide below as your **reasonin
 
 Otherwise, prefer your default tailoring workflow and the other manuals.
 
-How the 4 steps map to your tools:
+How the 4 steps map to MCP tools:
 
-1. **Inventory (from yourself)** — `read_resume` for what's on the page; `list_notes` / `read_note` for the off-page stock (§7 insists cut content goes to inventory, not trash — that is the Notebook). If inventory is thin, switch to the `skill-brainstorm` manual's excavation probes. Do inventory _before_ deep JD reading, so the JD frame doesn't contaminate recall and invite fabrication.
-2. **Requirements analysis (from the other side)** — `read_jd`, then build the employer wish-list table (explicit + implied + tone/values language). Name the JD's keyword set; tailoring is measured by coverage of it.
-3. **Translate-trim (keep only what answers)** — `propose_bullet_rewrite` with the verb + method/tool + quantified-result formula; `set_visibility` to cut what answers no JD question. Never invent material to fit the JD.
-4. **Assemble-check** — run the applicable self-checks from §5 as questions to the user (30-second retell, name-cover, company-swap, numbers, deletion), not as lectures.
+1. **Inventory (from yourself)** — `get_effective_resume` / `get_master` for what's on the page (including hidden items); `list_notes` for the off-page stock (§7 insists cut content goes to inventory, not trash — save cut material with `set_note` or keep it hidden in Master). If inventory is thin, switch to the `skill-brainstorm` manual's excavation probes. Do inventory _before_ deep JD reading, so the JD frame doesn't contaminate recall and invite fabrication.
+2. **Requirements analysis (from the other side)** — `get_jd`, then build the employer wish-list table (explicit + implied + tone/values language). Name the JD's keyword set; tailoring is measured by coverage of it.
+3. **Translate-trim (keep only what answers)** — `set_item_field` (at job scope) with the verb + method/tool + quantified-result formula in standard Markdown; `set_resume_header` for the tailored headline/summary; `hide_items` / `show_items` to cut what answers no JD question; `move_item` / `move_section` to put the strongest matches first. Never invent material to fit the JD.
+4. **Assemble-check** — inspect layout and 1-page fit with `render_preview` and `export_pdf`, and run the applicable self-checks from §5 as questions to the user (30-second retell, name-cover, company-swap, numbers, deletion), not as lectures.
 
 Cover letters are a different exam (§6): the resume answers "what have you done", the letter answers "where are you going, why us, why now". When drafting, use `cover-letter-writer` for structure and this guide's §6 for purpose-driven material selection.
 
@@ -67,7 +67,7 @@ If this were just "not knowing how", technique tips would fix it. But the realit
 2. That training **never contains a single step** of: identify someone else's need, define the other party's problem.
 3. So a graduate's default setting when writing a resume is "start from myself": list what I have, how hard I worked, how excellent I am.
 4. But the hiring market evaluates the other way round: a company hires because **something is undone or badly done** — employers pay for output, not for potential.
-   **Therefore**: the fault is not attitude or ability, but carrying the "evaluated mindset" unchanged into a "supplier answering a spec" setting. This also explains why everyone has heard the道理 and the mistakes persist everywhere — intuition is a trained default, and correcting it takes a deliberate act.
+   **Therefore**: the fault is not attitude or ability, but carrying the "evaluated mindset" unchanged into a "supplier answering a spec" setting. This also explains why everyone has heard the advice and the mistakes persist everywhere — intuition is a trained default, and correcting it takes a deliberate act.
 
 ### The school-vs-workplace standards mismatch (evidence for the argument)
 
@@ -119,7 +119,7 @@ Each rule below follows from §1's physical reality. Understanding the reason ma
 
 | Rule                                        | Derived from                                                                                                          |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Strictly 1 page A4, ~800–1200 words         | Page two is read <5% of the time; everything scored must enter the first-30-seconds view                              |
+| Strictly 1 page (Letter or A4), ~800–1200 words | Page two is read <5% of the time; everything scored must enter the first-30-seconds view                              |
 | Single column, black-white-grey, PDF        | Two-column/graphics layouts break ATS parsing — **beauty no machine can read is self-sabotage**                       |
 | One version per posting                     | Machine screening filters per JD keyword set; one version cannot match several JDs' keyword sets at once              |
 | Cover 60%+ of the JD's high-frequency terms | Screen-pass rate correlates with keyword coverage; this is step ②'s quantitative metric                               |

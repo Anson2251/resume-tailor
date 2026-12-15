@@ -16,14 +16,13 @@ summary, or cover letter draft — sounds AI-generated, or when the user asks to
 humanize, or clean up wording. Otherwise, prefer your default tailoring workflow and the
 other manuals.
 
-How this maps to your tools:
+How this maps to MCP tools:
 
 - Run the full mark-draft-check process below, then apply the final text with
-  `propose_bullet_rewrite` (bullets), `update_summary` (summary), `update_cover_letter` /
-  `update_letter_field` (letter). Never invent facts to smooth a sentence — ask or simplify.
-- The skill's "File mode" does not apply here: you have no file-write tool, so apply edits
-  through the tools above and summarize. Its "Embedded mode" means: return only the final
-  text as the tool parameter value.
+  `set_item_field` (bullets/details), `set_resume_header` (title/summary), or
+  `set_letter` (cover letter body/signoff). Never invent facts to smooth a sentence — ask or simplify.
+- In Resume Tailor, apply edits directly through those MCP tools rather than raw file writes;
+  when polishing inline as part of another task, pass only the final rewritten text as the tool argument.
 - Keep the honesty rule: every surviving claim must trace to the resume, JD, notes, or
   user-confirmed facts. Cover-letter structure still comes from `cover-letter-writer`;
   this manual only controls wording polish.
@@ -35,7 +34,7 @@ Rewrite AI-sounding text so it reads like the writer, not a chatbot. Keep what i
 - `cover-letter-writer` — letter structure and material selection; this manual only polishes wording.
 - `resume-answer-sheet` — bullet translation formula; polish after translating, not before.
 - `skill-brainstorm` — never polish unconfirmed facts; excavate first.
-- `resume-tailor-system` — apply the final text through `propose_bullet_rewrite` / `update_summary` / `update_cover_letter`.
+- `resume-tailor-system` — apply the final text through `set_item_field` / `set_resume_header` / `set_letter`.
 
 ## Why AI text sounds the way it does
 
@@ -71,12 +70,12 @@ Without a sample, take the voice from the kind of text. Blog posts, essays, opin
 
 **Pasted text (default).** Return the draft, a short list of remaining patterns, and the final rewrite.
 
-**File mode (Mira adaptation).** There is no file-write tool here: run the full process but
-apply only the final text through `propose_bullet_rewrite` / `update_summary` /
-`update_cover_letter` / `update_letter_field`. Change prose only. Then give the user a short summary.
+**Direct-edit mode (Resume Tailor MCP).** Run the full mark-draft-check process, apply only
+the final text through `set_item_field` / `set_resume_header` / `set_letter` (prose only),
+and give the user a short summary of what changed.
 
-**Embedded mode (Mira adaptation).** When this polish runs inside another task (a bullet rewrite,
-cover letter draft, or summary update), return only the final text as the tool parameter value.
+**Embedded mode.** When this polish runs inside another task (a bullet rewrite, cover letter
+draft, or summary update), pass only the final text as the tool parameter value.
 
 ## A. Staging instead of stating
 

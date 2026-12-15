@@ -60,6 +60,8 @@ While the app is open, it exposes workspace tools over two MCP transports so ext
 
 The status bar shows connection details, recent tool calls, and a live indicator with a Follow toggle that scrolls to and highlights the entry an agent is editing.
 
+The MCP server also bundles guidance manuals (`list_manuals` / `read_manual`) covering app mechanics (`resume-tailor-system`), JD-mapped tailoring (`resume-answer-sheet`), cover letters (`cover-letter-writer`), experience brainstorming (`skill-brainstorm`), and removing AI writing tells (`humanizer`).
+
 ## Fair use
 
 > [!important]
@@ -93,7 +95,15 @@ crates/
   core/     Domain model, layered resolver, actions, and impact calculation
   store/    TOML/Markdown workspace persistence, template store, legacy and job archives
   render/   Typst compilation, Markdown-to-Typst converter, bundled fonts, MuPDF rasterizer & text extraction
-  mcp/      MCP tool server (stdio IPC bridge + Streamable HTTP) and readable item IDs
+  mcp/      MCP tool server (stdio IPC bridge + Streamable HTTP), bundled manuals, and readable item IDs
   app/      GPUI desktop workbench, panels, dialogs, and OS menu integration
 scripts/    Release packaging scripts for macOS, Linux, and Windows
 ```
+
+## Credits
+
+The bundled MCP manuals draw on the following open-source projects and educational materials:
+
+- **`humanizer`** — adapted from [blader/humanizer](https://github.com/blader/humanizer) (MIT License) and Wikipedia's ["Signs of AI writing"](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing).
+- **`cover-letter-writer`** — based on the cover letter strategy from University of Waterloo Co-operative and Experiential Education (CEE) workshop slides.
+- **`skill-brainstorm`** — question-first excavation approach adapted from [obra/superpowers](https://github.com/obra/superpowers) (MIT License).

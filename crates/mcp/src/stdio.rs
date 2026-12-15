@@ -1,5 +1,6 @@
 use crate::dispatch::tool_definitions;
 use crate::ipc::IpcClient;
+use crate::manuals::manual_index;
 use crate::prompts::{get_prompt, prompt_definitions};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetPromptRequestParams,
@@ -40,13 +41,14 @@ impl ServerHandler for McpBridgeHandler {
             .enable_tools()
             .enable_prompts()
             .build();
-        cfg.instructions = Some(
+        cfg.instructions = Some(format!(
             "Resume Tailor MCP bridge. Requires the Resume Tailor GUI to be open. \
              Rich fields (summary, bullets, details, skills items, letter body) use standard Markdown \
              (**bold**, *italic*, [label](url), - bullets); characters like ~, $, #, @, < render literally. \
-             Use `set_resume_header` to edit resume title/summary and `before:<id>` / `after:<id>` for relative moves."
-                .into(),
-        );
+             Use `set_resume_header` to edit resume title/summary and `before:<id>` / `after:<id>` for relative moves.\n\n\
+             Bundled manuals (call `read_manual(name)` when a trigger matches, or `list_manuals` to browse):\n{}",
+            manual_index()
+        ));
         cfg
     }
 
