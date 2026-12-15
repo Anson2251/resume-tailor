@@ -448,7 +448,7 @@ pub enum DateMode {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Letter {
-    /// Typst markup body (persisted in `letter.typ`).
+    /// Markdown body (persisted in `letter.md`).
     pub body: String,
     pub signoff: Option<String>,
     pub date: DateMode,

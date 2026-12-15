@@ -405,3 +405,36 @@ fn import_legacy_zip_archive_with_deflate_and_jd_pdf_blob() {
     assert_eq!(atts.len(), 1);
     assert_eq!(fs::read(&atts[0]).unwrap(), b"%PDF-1.4 stripe-jd-bytes");
 }
+
+#[test]
+fn legacy_letter_typ_loads_and_migrates_to_letter_md_on_save() {
+    let dir = TempDir::new().unwrap();
+    let store = WorkspaceStore::new(dir.path());
+    let (_, mut ws) = store.init().unwrap();
+
+    let pulse = Pulse::new("Cycle 1");
+    store.save_pulse(&pulse).unwrap();
+    let job = Job::new("acme", Posting::default());
+    store.save_job("Cycle 1", &job).unwrap();
+
+    // Simulate a legacy workspace that only has `letter.typ` (no `letter.md`).
+    let job_dir = store.job_dir("Cycle 1", "acme");
+    fs::remove_file(job_dir.join("letter.md")).unwrap();
+    fs::write(job_dir.join("letter.typ"), "Dear hiring team,\n\nLegacy letter.").unwrap();
+
+    // Legacy `letter.typ` should not show up as an attachment and should load cleanly.
+    assert!(store.list_attachments("Cycle 1", "acme").unwrap().is_empty());
+    let loaded = store.load_workspace().unwrap();
+    let loaded_job = &loaded.jobs[&("Cycle 1".into(), "acme".into())];
+    assert_eq!(loaded_job.letter.body, "Dear hiring team,\n\nLegacy letter.");
+
+    // Saving migrates to `letter.md` and removes the stale `letter.typ`.
+    ws.jobs.insert(("Cycle 1".into(), "acme".into()), loaded_job.clone());
+    store.save_job("Cycle 1", loaded_job).unwrap();
+    assert!(job_dir.join("letter.md").exists());
+    assert!(!job_dir.join("letter.typ").exists());
+    assert_eq!(
+        fs::read_to_string(job_dir.join("letter.md")).unwrap(),
+        "Dear hiring team,\n\nLegacy letter."
+    );
+}

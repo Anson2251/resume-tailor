@@ -16,7 +16,8 @@ pub const MASTER_FILE: &str = "master.toml";
 pub const PULSE_FILE: &str = "pulse.toml";
 pub const JOB_FILE: &str = "job.toml";
 pub const JD_FILE: &str = "jd.md";
-pub const LETTER_FILE: &str = "letter.typ";
+pub const LETTER_FILE: &str = "letter.md";
+pub const LEGACY_LETTER_FILE: &str = "letter.typ";
 pub const NOTES_DIR: &str = "notes";
 pub const SNAPSHOTS_DIR: &str = "snapshots";
 pub const ATTACHMENTS_DIR: &str = "attachments";
@@ -39,7 +40,7 @@ impl Default for WorkspaceConfig {
     }
 }
 
-/// On-disk TOML shape for `job.toml` (`jd.md`, `letter.typ`, and `snapshots/*.json` live in sibling files).
+/// On-disk TOML shape for `job.toml` (`jd.md`, `letter.md`, and `snapshots/*.json` live in sibling files).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct JobFile {
     schema_version: u32,
@@ -297,6 +298,10 @@ impl WorkspaceStore {
         write_toml_atomic(&dir.join(JOB_FILE), &JobFile::from_job(job))?;
         write_atomic(&dir.join(JD_FILE), job.jd.as_bytes())?;
         write_atomic(&dir.join(LETTER_FILE), job.letter.body.as_bytes())?;
+        let legacy_letter = dir.join(LEGACY_LETTER_FILE);
+        if legacy_letter.exists() {
+            let _ = fs::remove_file(&legacy_letter);
+        }
 
         if !job.snapshots.is_empty() {
             let snap_dir = dir.join(SNAPSHOTS_DIR);
@@ -338,7 +343,7 @@ impl WorkspaceStore {
         if !dir.join(JD_FILE).exists() {
             write_atomic(&dir.join(JD_FILE), b"")?;
         }
-        if !dir.join(LETTER_FILE).exists() {
+        if !dir.join(LETTER_FILE).exists() && !dir.join(LEGACY_LETTER_FILE).exists() {
             write_atomic(&dir.join(LETTER_FILE), b"")?;
         }
         Ok(job)
@@ -352,7 +357,14 @@ impl WorkspaceStore {
             return Ok(results);
         }
 
-        let managed = [JOB_FILE, JD_FILE, LETTER_FILE, SNAPSHOTS_DIR, ATTACHMENTS_DIR];
+        let managed = [
+            JOB_FILE,
+            JD_FILE,
+            LETTER_FILE,
+            LEGACY_LETTER_FILE,
+            SNAPSHOTS_DIR,
+            ATTACHMENTS_DIR,
+        ];
         for entry in fs::read_dir(&dir).map_err(|source| StoreError::Io {
             path: dir.clone(),
             source,
@@ -461,7 +473,12 @@ impl WorkspaceStore {
     fn load_job_dir(&self, dir: &Path, handle: String) -> Result<Job, StoreError> {
         let job_file: JobFile = read_toml(&dir.join(JOB_FILE))?;
         let jd = read_optional_string(&dir.join(JD_FILE))?;
-        let letter_body = read_optional_string(&dir.join(LETTER_FILE))?;
+        let letter_path = dir.join(LETTER_FILE);
+        let letter_body = if letter_path.exists() {
+            read_optional_string(&letter_path)?
+        } else {
+            read_optional_string(&dir.join(LEGACY_LETTER_FILE))?
+        };
         let snapshots = load_snapshots(&dir.join(SNAPSHOTS_DIR))?;
         Ok(job_file.into_job(handle, jd, letter_body, snapshots))
     }
