@@ -46,3 +46,16 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace
+
+  license-check:
+    name: License Check (cargo-deny)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check licenses
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses

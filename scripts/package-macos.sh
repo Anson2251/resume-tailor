@@ -30,6 +30,7 @@ mkdir -p "${APP}/Contents/MacOS" "${APP}/Contents/Resources" dist
 cp "${BIN}" "${APP}/Contents/MacOS/resume-tailor"
 chmod +x "${APP}/Contents/MacOS/resume-tailor"
 cp public/icons/icon.icns "${APP}/Contents/Resources/icon.icns"
+cp LICENSE "${APP}/Contents/Resources/LICENSE"
 
 cat > "${APP}/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -61,6 +62,7 @@ cat > "${APP}/Contents/Info.plist" <<EOF
 EOF
 
 codesign --force --deep --sign - "${APP}"
+cp LICENSE "${STAGE}/LICENSE"
 ln -s /Applications "${STAGE}/Applications"
 
 DMG="dist/resume-tailor-${VER}-macos-${ARCH}.dmg"

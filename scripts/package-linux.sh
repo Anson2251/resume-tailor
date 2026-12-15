@@ -34,6 +34,7 @@ mkdir -p \
 
 cp "${BIN}" "${STAGE}/resume-tailor"
 chmod +x "${STAGE}/resume-tailor"
+cp LICENSE "${STAGE}/LICENSE"
 cp public/icons/favicon-16x16.png "${STAGE}/icons/hicolor/16x16/apps/resume-tailor.png"
 cp public/icons/favicon-32x32.png "${STAGE}/icons/hicolor/32x32/apps/resume-tailor.png"
 cp public/icons/icon-192.png "${STAGE}/icons/hicolor/192x192/apps/resume-tailor.png"
@@ -55,9 +56,10 @@ cat > "${STAGE}/install.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
-mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor"
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor" "$HOME/.local/share/licenses/resume-tailor"
 install -m 755 "$DIR/resume-tailor" "$HOME/.local/bin/resume-tailor"
 install -m 644 "$DIR/resume-tailor.desktop" "$HOME/.local/share/applications/resume-tailor.desktop"
+install -m 644 "$DIR/LICENSE" "$HOME/.local/share/licenses/resume-tailor/LICENSE"
 cp -r "$DIR/icons/hicolor/"* "$HOME/.local/share/icons/hicolor/"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$HOME/.local/share/applications" || true
 echo "Installed resume-tailor to $HOME/.local/bin/resume-tailor"

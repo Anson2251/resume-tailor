@@ -29,6 +29,7 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
 Copy-Item $bin "$stage\resume-tailor.exe"
 Copy-Item "public\icons\icon.ico" "$stage\icon.ico"
+Copy-Item "LICENSE" "$stage\LICENSE"
 
 Compress-Archive -Path "$stage\*" -DestinationPath "dist\$pkgName.zip" -Force
 Remove-Item -Recurse -Force $stage
