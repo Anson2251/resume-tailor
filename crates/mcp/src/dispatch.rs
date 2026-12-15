@@ -121,6 +121,34 @@ pub fn tool_definitions() -> Vec<Value> {
             }),
         ),
         tool_def(
+            "set_contact",
+            "Set or clear fields on the Master resume's contact header (full_name, email, phone, location, website, linkedin) and optionally replace the custom contact fields (up to 4). Omit a field to leave it unchanged; pass an empty string to clear it, and `custom_fields: []` to remove every custom field. Contact is shared by every resume and cover letter, so there are no pulse or job overrides.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "full_name": { "type": "string", "description": "Full name shown at the top of resumes and letters." },
+                    "email": { "type": "string" },
+                    "phone": { "type": "string" },
+                    "location": { "type": "string" },
+                    "website": { "type": "string" },
+                    "linkedin": { "type": "string" },
+                    "custom_fields": {
+                        "type": "array",
+                        "maxItems": MAX_CONTACT_CUSTOM_FIELDS,
+                        "description": "Replaces the whole custom contact field list (e.g. GitHub, portfolio). Pass [] to clear it.",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "value"],
+                            "properties": {
+                                "name": { "type": "string", "description": "Field label, e.g. GitHub." },
+                                "value": { "type": "string", "description": "Field value, e.g. github.com/user." }
+                            }
+                        }
+                    }
+                }
+            }),
+        ),
+        tool_def(
             "set_item_field",
             "Set a field on a resume item (use `set_resume_header` for resume title/summary). Scope is explicit: {kind:'job', pulse, handle} writes a job override (auto-dropped if equal to master); {kind:'master'} edits master directly (supports dry_run:true for impact report). Rich fields (bullets, details, items, body) use standard Markdown (**bold**, *italic*, [text](url), - bullets); characters like ~, $, #, @, < are rendered literally. For student/new-grad or unquantified bullets, call `read_manual('resume-answer-sheet')`; polish AI-sounding prose with `read_manual('humanizer')`.",
             json!({
@@ -642,6 +670,61 @@ fn dispatch_tool_inner(
                 "title": eff.title,
                 "summary": eff.summary,
             }))
+        }
+
+        "set_contact" => {
+            let custom_fields = match args.get("custom_fields") {
+                None | Some(Value::Null) => None,
+                Some(Value::Array(items)) => {
+                    let mut out = Vec::with_capacity(items.len());
+                    for (idx, item) in items.iter().enumerate() {
+                        let obj = item.as_object().ok_or_else(|| {
+                            format!(
+                                "custom_fields[{idx}] must be an object with 'name' and 'value' strings"
+                            )
+                        })?;
+                        let text = |key: &str| -> Result<String, String> {
+                            match obj.get(key) {
+                                Some(Value::String(s)) => Ok(s.clone()),
+                                Some(_) => {
+                                    Err(format!("custom_fields[{idx}].{key} must be a string"))
+                                }
+                                None => Err(format!("custom_fields[{idx}] is missing '{key}'")),
+                            }
+                        };
+                        out.push(ContactCustomField {
+                            name: text("name")?,
+                            value: text("value")?,
+                        });
+                    }
+                    Some(out)
+                }
+                Some(_) => {
+                    return Err(
+                        "'custom_fields' must be an array of {name, value} objects".into()
+                    );
+                }
+            };
+
+            let patch = ContactPatch {
+                full_name: opt_str(args, "full_name"),
+                email: opt_str(args, "email"),
+                phone: opt_str(args, "phone"),
+                location: opt_str(args, "location"),
+                website: opt_str(args, "website"),
+                linkedin: opt_str(args, "linkedin"),
+                custom_fields,
+            };
+            if patch == ContactPatch::default() {
+                return Err(
+                    "provide at least one of 'full_name', 'email', 'phone', 'location', 'website', 'linkedin', or 'custom_fields'"
+                        .into(),
+                );
+            }
+
+            apply(ws, Action::SetContact { patch }).map_err(|e| e.to_string())?;
+            persist_scope(ws, store, &Scope::Master)?;
+            Ok(json!({ "ok": true, "contact": ws.master.contact }))
         }
 
         "set_item_field" => {

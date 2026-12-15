@@ -209,7 +209,7 @@ Before returning a draft, verify:
 When working inside Resume Tailor:
 
 1. Read context first with `get_jd`, `get_effective_resume`, and `list_notes`.
-2. Save the Markdown letter body (and optional `signoff` / `show_re_line`) with `set_letter(pulse, handle, body, ...)`. Sender contact renders live from Master, and recipient/Re-line metadata comes from the job — do not duplicate the header or signature block inside `body`.
+2. Save the Markdown letter body (and optional `signoff` / `show_re_line`) with `set_letter(pulse, handle, body, ...)`. Sender contact renders live from Master (edit it with `set_contact`), and recipient/Re-line metadata comes from the job — do not duplicate the header or signature block inside `body`.
 3. Visually check layout and 1-page fit with `render_preview(kind: "letter", pulse, handle)` and verify with `export_pdf(pulse, handle, kind: "letter")`.
 
 When outputting a standalone plain-text letter outside the app, format it for sending:

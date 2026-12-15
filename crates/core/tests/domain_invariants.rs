@@ -489,3 +489,71 @@ fn slug_id_generation_avoids_collisions() {
     let id2 = generate_slug_id("Acme Backend Intern!", &existing);
     assert_eq!(id2, "acme-backend-intern-2");
 }
+
+#[test]
+fn set_contact_patches_master_fields_and_caps_custom_fields() {
+    let mut ws = sample_workspace();
+    let rev = ws.master.revision;
+
+    apply(
+        &mut ws,
+        Action::SetContact {
+            patch: ContactPatch {
+                phone: Some("+1 519-555-0100".into()),
+                linkedin: Some("linkedin.com/in/jane".into()),
+                custom_fields: Some(vec![
+                    ContactCustomField {
+                        name: "GitHub".into(),
+                        value: "github.com/jane".into(),
+                    },
+                    ContactCustomField {
+                        name: "Portfolio".into(),
+                        value: "jane.dev".into(),
+                    },
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+
+    // Only the supplied fields change; the rest of Master contact stays intact.
+    assert_eq!(ws.master.contact.full_name, "Jane Doe");
+    assert_eq!(ws.master.contact.email, "jane@example.com");
+    assert_eq!(ws.master.contact.phone, "+1 519-555-0100");
+    assert_eq!(ws.master.contact.linkedin, "linkedin.com/in/jane");
+    assert_eq!(ws.master.contact.custom_fields.len(), 2);
+    assert_eq!(ws.master.revision, rev + 1);
+
+    // An empty patch is a no-op.
+    apply(
+        &mut ws,
+        Action::SetContact {
+            patch: ContactPatch::default(),
+        },
+    )
+    .unwrap();
+    assert_eq!(ws.master.revision, rev + 1);
+
+    // Too many custom fields is rejected before anything changes.
+    let too_many: Vec<ContactCustomField> = (0..=MAX_CONTACT_CUSTOM_FIELDS)
+        .map(|i| ContactCustomField {
+            name: format!("Field{i}"),
+            value: format!("v{i}"),
+        })
+        .collect();
+    let err = apply(
+        &mut ws,
+        Action::SetContact {
+            patch: ContactPatch {
+                email: Some("changed@example.com".into()),
+                custom_fields: Some(too_many),
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(err, CoreError::InvalidAction(_)));
+    assert_eq!(ws.master.contact.email, "jane@example.com");
+    assert_eq!(ws.master.contact.custom_fields.len(), 2);
+}

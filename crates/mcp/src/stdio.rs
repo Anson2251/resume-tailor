@@ -45,7 +45,7 @@ impl ServerHandler for McpBridgeHandler {
             "Resume Tailor MCP bridge. Requires the Resume Tailor GUI to be open. \
              Rich fields (summary, bullets, details, skills items, letter body) use standard Markdown \
              (**bold**, *italic*, [label](url), - bullets); characters like ~, $, #, @, < render literally. \
-             Use `set_resume_header` to edit resume title/summary and `before:<id>` / `after:<id>` for relative moves.\n\n\
+             Use `set_resume_header` to edit resume title/summary, `set_contact` for the Master contact header, and `before:<id>` / `after:<id>` for relative moves.\n\n\
              Bundled manuals (call `read_manual(name)` when a trigger matches, or `list_manuals` to browse):\n{}",
             manual_index()
         ));

@@ -306,6 +306,11 @@ fn infer_mcp_focus(tool: &str, args: &Value) -> (Option<McpFocusTarget>, String)
             section_id: None,
             field: None,
         }),
+        "set_contact" => Some(McpFocusTarget::Master {
+            item_id: None,
+            section_id: Some("contact".to_string()),
+            field: None,
+        }),
         "add_item" => Some(McpFocusTarget::Master {
             item_id: str_arg("id").map(|s| decode_id(&s)),
             section_id,

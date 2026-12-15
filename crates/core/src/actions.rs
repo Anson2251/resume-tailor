@@ -1,9 +1,9 @@
 use crate::error::CoreError;
 use crate::ids::{BuiltinSection, ItemId, Scope, SectionId};
 use crate::model::{
-    CustomItem, CustomSection, Education, Experience, Job, LayoutPatch, LetterStylePatch, Master,
-    Posting, Project, Pulse, SectionPatch, SkillGroup, Snapshot, Status, TemplateProvenance,
-    Workspace,
+    ContactPatch, CustomItem, CustomSection, Education, Experience, Job, LayoutPatch,
+    LetterStylePatch, Master, Posting, Project, Pulse, SectionPatch, SkillGroup, Snapshot, Status,
+    TemplateProvenance, Workspace, MAX_CONTACT_CUSTOM_FIELDS,
 };
 use crate::order::{apply_move, compact_order, resolve_order, MovePosition};
 use crate::resolve::{
@@ -124,6 +124,11 @@ pub enum Action {
         scope: Scope,
         title: Option<Option<String>>,
         summary: Option<Option<String>>,
+    },
+    /// Set or clear fields on the Master contact header. Contact is shared by every resume and
+    /// letter (there are no pulse/job overrides).
+    SetContact {
+        patch: ContactPatch,
     },
     /// "Use master" — drops a job's override for one field (or all fields of an item if `field` is None).
     ResetItemField {
@@ -841,6 +846,44 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                 Ok(ApplyOutcome::default())
             }
         },
+
+        Action::SetContact { patch } => {
+            if patch == ContactPatch::default() {
+                return Ok(ApplyOutcome::default());
+            }
+            if let Some(fields) = &patch.custom_fields {
+                if fields.len() > MAX_CONTACT_CUSTOM_FIELDS {
+                    return Err(CoreError::InvalidAction(format!(
+                        "contact supports at most {MAX_CONTACT_CUSTOM_FIELDS} custom fields (got {})",
+                        fields.len()
+                    )));
+                }
+            }
+            let contact = &mut ws.master.contact;
+            if let Some(v) = patch.full_name {
+                contact.full_name = v;
+            }
+            if let Some(v) = patch.email {
+                contact.email = v;
+            }
+            if let Some(v) = patch.phone {
+                contact.phone = v;
+            }
+            if let Some(v) = patch.location {
+                contact.location = v;
+            }
+            if let Some(v) = patch.website {
+                contact.website = v;
+            }
+            if let Some(v) = patch.linkedin {
+                contact.linkedin = v;
+            }
+            if let Some(fields) = patch.custom_fields {
+                contact.custom_fields = fields;
+            }
+            ws.master.revision += 1;
+            Ok(ApplyOutcome::default())
+        }
 
         Action::ResetItemField {
             pulse,

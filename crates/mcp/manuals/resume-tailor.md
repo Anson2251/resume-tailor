@@ -57,12 +57,13 @@ Rich-text fields (`summary`, `bullets`, `details`, `items`, custom `body`, and c
 
 - **Workspace & discovery:** `list_pulses`, `list_jobs`, `get_master`, `get_effective_resume`, `get_jd`, `list_templates`, `list_manuals`, `read_manual`.
 - **Creating & JD:** `create_pulse`, `create_job`, `set_jd`.
+- **Contact:** `set_contact` edits the Master contact header (`full_name`, `email`, `phone`, `location`, `website`, `linkedin`, and up to 4 `custom_fields`). Omitted fields stay as they are, an empty string clears a field, and `custom_fields` replaces the whole list (`[]` clears it). Contact is shared by every resume and cover letter, with no per-job overrides.
 - **Resume content:** `set_resume_header`, `set_item_field`, `reset_item_field`, `promote_override_to_master`, `add_item`.
 - **Order, visibility & layout:** `move_item`, `move_section`, `set_item_order`, `reset_item_order`, `show_items`, `hide_items`, `set_section_settings`, `set_layout_style`.
 - **Cover letter:** `set_letter` (updates Markdown `body` and optional `signoff` / `show_re_line`). Sender contact renders live from Master; recipient, posting metadata, and optional `credential_line` live on the job.
 - **Notes (`notes/*.md`):** `list_notes`, `set_note` — shared workspace notebook for project background, metrics, and interview stories; never exported to PDF. Check notes before asking the user to repeat background.
 - **Verification, export & history:** `validate_field`, `render_preview` (returns PNG page images to visually inspect layout, wraps, and page breaks), `export_pdf` (compiles and writes the resume or letter PDF to the job folder, returning `path`, `page_count`, and diagnostics), `finalise_job` (saves an immutable snapshot of resolved resume, letter, and template provenance), `list_snapshots`.
-- **GUI-only actions:** Editing Master contact details, deleting items or custom sections, importing a JD from PDF in the UI, and managing custom template files are done in the desktop app UI. Tell the user which panel to use rather than claiming you performed a UI click.
+- **GUI-only actions:** Deleting items or custom sections, importing a JD from PDF in the UI, and managing custom template files are done in the desktop app UI. Tell the user which panel to use rather than claiming you performed a UI click.
 
 ## Job description (JD)
 
@@ -80,7 +81,7 @@ Rich-text fields (`summary`, `bullets`, `details`, `items`, custom `body`, and c
 - **"My edit changed every job"** -> Edited at `master` scope (or promoted to Master), affecting every job without a local override for that field.
 - **"My edit only changed this job"** -> Saved as a copy-on-write job override; revert with `reset_item_field` or promote with `promote_override_to_master`.
 - **"An item disappeared"** -> Hidden via `hide_items` / `hidden_by_default`, or deleted from Master in the GUI. Check `get_effective_resume` to see hidden items and their source.
-- **"Cover letter header is wrong"** -> Sender contact comes live from Master `contact`; recipient and posting info come from the job's posting metadata.
+- **"Cover letter header is wrong"** -> Sender contact comes live from Master `contact` (edit it with `set_contact`); recipient and posting info come from the job's posting metadata.
 - **"MCP tool says GUI is not running"** -> Headless MCP mode is intentionally unsupported so the user always sees live edits in the app; open the Resume Tailor desktop app first.
 
 ## What not to do

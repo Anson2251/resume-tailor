@@ -541,3 +541,104 @@ fn manual_tools_list_and_read_over_ipc() {
     assert!(jd_hint.contains("cover-letter-writer"));
     assert!(jd_hint.contains("humanizer"));
 }
+
+#[test]
+fn set_contact_updates_master_contact_over_ipc() {
+    let dir = TempDir::new_in("/tmp").unwrap();
+    let ws_dir = dir.path().join("ws");
+    let sock = dir.path().join("gui.sock");
+
+    let store = WorkspaceStore::new(&ws_dir);
+    let (_, ws) = store.init().unwrap();
+    let state = Arc::new(Mutex::new(ws));
+    let state_srv = state.clone();
+    let store_srv = store.clone();
+
+    let _server = IpcServer::start(&sock, move |req| {
+        let mut guard = state_srv.lock().unwrap();
+        let engine = RenderEngine::new(None);
+        match dispatch_tool(&mut guard, &store_srv, &engine, None, &req.tool, &req.arguments) {
+            Ok(val) => IpcResponse {
+                id: req.id,
+                ok: true,
+                result: Some(val),
+                error: None,
+            },
+            Err(err) => IpcResponse {
+                id: req.id,
+                ok: false,
+                result: None,
+                error: Some(err),
+            },
+        }
+    })
+    .unwrap();
+
+    let client = IpcClient::new(&sock);
+
+    // Partial update: only supplied fields change; custom_fields replaces the list.
+    let updated = client
+        .call(
+            1,
+            "set_contact",
+            json!({
+                "full_name": "Jane Doe",
+                "email": "jane@example.com",
+                "location": "Waterloo, ON",
+                "custom_fields": [
+                    { "name": "GitHub", "value": "github.com/jane" },
+                    { "name": "Portfolio", "value": "jane.dev" }
+                ]
+            }),
+        )
+        .unwrap();
+    assert!(updated.ok, "{updated:?}");
+    let contact = updated.result.unwrap()["contact"].clone();
+    assert_eq!(contact["full_name"], "Jane Doe");
+    assert_eq!(contact["email"], "jane@example.com");
+    assert_eq!(contact["phone"], "");
+    assert_eq!(contact["custom_fields"].as_array().unwrap().len(), 2);
+
+    // Persisted to master.toml.
+    let saved = store.load_workspace().unwrap();
+    assert_eq!(saved.master.contact.full_name, "Jane Doe");
+    assert_eq!(saved.master.contact.custom_fields.len(), 2);
+
+    // Empty string clears a field; [] clears the custom fields; omitted fields stay.
+    let cleared = client
+        .call(
+            2,
+            "set_contact",
+            json!({ "location": "", "custom_fields": [] }),
+        )
+        .unwrap();
+    assert!(cleared.ok, "{cleared:?}");
+    let contact = cleared.result.unwrap()["contact"].clone();
+    assert_eq!(contact["location"], "");
+    assert_eq!(contact["full_name"], "Jane Doe");
+    assert!(contact.get("custom_fields").is_none());
+
+    // No fields, out-of-range custom fields, and bad item shapes are rejected.
+    let empty = client.call(3, "set_contact", json!({})).unwrap();
+    assert!(!empty.ok);
+    assert!(empty.error.unwrap().contains("provide at least one"));
+
+    let five: Vec<_> = (0..5)
+        .map(|i| json!({ "name": format!("F{i}"), "value": format!("v{i}") }))
+        .collect();
+    let too_many = client
+        .call(4, "set_contact", json!({ "custom_fields": five }))
+        .unwrap();
+    assert!(!too_many.ok);
+    assert!(too_many.error.unwrap().contains("at most 4"));
+
+    let bad_shape = client
+        .call(
+            5,
+            "set_contact",
+            json!({ "custom_fields": [{ "name": "GitHub" }] }),
+        )
+        .unwrap();
+    assert!(!bad_shape.ok);
+    assert!(bad_shape.error.unwrap().contains("missing 'value'"));
+}
