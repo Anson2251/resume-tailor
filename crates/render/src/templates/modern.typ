@@ -11,9 +11,38 @@
   let margin-x = 0.52in
   let margin-y = scale-margin-y(0.42in, sp)
 
+  let two-col = style.columns == "2"
+  let main-ids = ("experience", "projects")
+  let sidebar-secs = if two-col {
+    data.sections.filter(s => s.visible and not main-ids.contains(s.id) and (if s.id == "summary" { data.summary != "" } else { s.items.filter(it => it.visible).len() > 0 }))
+  } else { () }
+  let main-secs = if two-col {
+    data.sections.filter(s => s.visible and main-ids.contains(s.id) and s.items.filter(it => it.visible).len() > 0)
+  } else { () }
+  let use-sidebar = two-col and sidebar-secs.len() > 0 and main-secs.len() > 0
+  let sidebar-tint = color.mix((accent, 6%), (white, 94%))
+  let divider-color = color.mix((accent, 22%), (white, 78%))
+
   set page(
     paper: resolve-paper(style.paper),
     margin: (x: margin-x, y: margin-y),
+    background: if use-sidebar {
+      grid(
+        columns: (margin-x, 1fr, margin-x),
+        rows: (100%,),
+        grid.cell(fill: sidebar-tint)[],
+        grid(
+          columns: (33%, 1fr),
+          rows: (100%,),
+          grid.cell(fill: sidebar-tint)[],
+          grid.vline(stroke: 0.6pt + divider-color),
+          [],
+        ),
+        [],
+      )
+    } else {
+      none
+    },
   )
   set text(
     font: resolve-font(style.font, ("Source Sans 3", "Libertinus Sans")),
@@ -79,19 +108,70 @@
     ]
   }
 
-  let two-col = style.columns == "2"
-  let body = render-sections(
-    data,
-    accent,
-    heading-fn,
-    compact: false,
-    sp: sp,
-    variant: "modern",
-    in-columns: two-col,
-  )
-  if two-col {
-    columns(2, gutter: 1.45em)[#body]
+  if use-sidebar {
+    let sidebar-data = (
+      contact: data.contact,
+      title: data.title,
+      summary: data.summary,
+      sections: sidebar-secs,
+    )
+    let main-data = (
+      contact: data.contact,
+      title: data.title,
+      summary: "",
+      sections: main-secs,
+    )
+    let sidebar-sp = calc.min(1.5, sp * 1.22)
+    let sidebar-heading-fn(title) = {
+      block(
+        sticky: true,
+        above: 1.45em * sidebar-sp,
+        below: 0.52em * sidebar-sp,
+        width: 100%,
+      )[
+        #box(fill: accent, width: 2.5pt, height: 0.85em, radius: 1pt, baseline: 12%)
+        #h(0.42em)
+        #text(size: 0.9em, weight: "bold", tracking: 0.14em, fill: accent)[#upper(title)]
+      ]
+    }
+
+    grid(
+      columns: (33%, 1fr),
+      column-gutter: 0pt,
+      align: top,
+      inset: (x, _) => if x == 0 {
+        (right: 1.05em, top: 0.15em)
+      } else {
+        (left: 1.25em, top: 0.15em)
+      },
+      render-sections(
+        sidebar-data,
+        accent,
+        sidebar-heading-fn,
+        compact: false,
+        sp: sidebar-sp,
+        variant: "modern",
+        in-columns: true,
+      ),
+      render-sections(
+        main-data,
+        accent,
+        heading-fn,
+        compact: false,
+        sp: sp,
+        variant: "modern",
+        in-columns: false,
+      ),
+    )
   } else {
-    body
+    render-sections(
+      data,
+      accent,
+      heading-fn,
+      compact: false,
+      sp: sp,
+      variant: "modern",
+      in-columns: false,
+    )
   }
 }
