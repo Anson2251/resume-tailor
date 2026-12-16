@@ -1,0 +1,169 @@
+---
+import Button from "./Button.astro";
+import { latestReleaseUrl, repoUrl, version } from "../data/content";
+
+const base = import.meta.env.BASE_URL;
+---
+
+<section class="hero wrap">
+    <p class="kicker">
+        <span>Local-first resume workbench</span>
+        <span>Rust + GPUI + Typst</span>
+    </p>
+    <p class="wordmark">resume tailor</p>
+    <div class="rule-trace" aria-hidden="true">
+        <span>v{version} &middot; AGPL-3.0-or-later</span>
+    </div>
+    <div class="hero-grid">
+        <div class="hero-copy">
+            <h1>One master resume, tailored for each role.</h1>
+            <p class="lead">
+                Keep your career history in plain TOML and Markdown files. Each job stores only
+                what changed for that role, and Typst compiles the PDF locally.
+            </p>
+            <div class="actions">
+                <Button href={latestReleaseUrl} external>Download v{version}</Button>
+                <Button href={repoUrl} variant="secondary" external>GitHub</Button>
+            </div>
+        </div>
+        <figure class="specimen">
+            <figcaption class="specimen-head">
+                <span>workbench</span>
+                <span>live typst preview</span>
+            </figcaption>
+            <img
+                src={`${base}screenshot.png`}
+                alt="Resume Tailor desktop workbench showing the structured resume form beside a live Typst PDF preview"
+                loading="eager"
+            />
+        </figure>
+    </div>
+</section>
+
+<style>
+    .hero {
+        padding-block: var(--space-8) var(--space-7);
+    }
+
+    .kicker {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 1.25rem;
+        margin: 0 0 1.25rem;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+
+    .kicker span:last-child {
+        color: var(--ink);
+    }
+
+    .wordmark {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(3.5rem, 11vw, 9.5rem);
+        font-weight: 480;
+        letter-spacing: -0.04em;
+        line-height: 0.88;
+    }
+
+    .rule-trace {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 1rem;
+        margin-block: var(--space-5) var(--space-6);
+    }
+
+    .rule-trace::before {
+        content: "";
+        height: 1px;
+        background: var(--ink);
+    }
+
+    .rule-trace span {
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+
+    .hero-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: var(--space-7);
+        align-items: end;
+    }
+
+    h1 {
+        max-width: 15ch;
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: clamp(2.35rem, 4vw, 3.6rem);
+        font-weight: 500;
+        letter-spacing: -0.025em;
+        line-height: 1.06;
+    }
+
+    .lead {
+        max-width: 48ch;
+        margin: 1.35rem 0 0;
+        color: var(--ink-soft);
+        font-size: 1.0625rem;
+        font-weight: 450;
+        line-height: 1.6;
+    }
+
+    .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        margin-top: var(--space-5);
+    }
+
+    .specimen {
+        margin: 0;
+        border: 1px solid var(--rule);
+        background: var(--paper);
+    }
+
+    .specimen-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        min-height: 2.25rem;
+        padding: 0.25rem 0.75rem;
+        border-bottom: 1px solid var(--rule);
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+
+    .specimen img {
+        display: block;
+        width: 100%;
+        height: auto;
+    }
+
+    @media (max-width: 960px) {
+        .hero {
+            padding-top: var(--space-6);
+        }
+
+        .hero-grid {
+            grid-template-columns: 1fr;
+            gap: var(--space-6);
+            align-items: start;
+        }
+    }
+</style>

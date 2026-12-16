@@ -1,0 +1,400 @@
+---
+import Landing from "../layouts/Landing.astro";
+import Hero from "../components/Hero.astro";
+import MeasurementBand from "../components/MeasurementBand.astro";
+import SectionHeader from "../components/SectionHeader.astro";
+import CodeCard from "../components/CodeCard.astro";
+import TypesettingSpecimen from "../components/TypesettingSpecimen.astro";
+import {
+    fairUseRules,
+    latestReleaseUrl,
+    mcpConfigSnippet,
+    mcpTools,
+    repoUrl,
+    workspaceTreeSnippet,
+} from "../data/content";
+
+const base = import.meta.env.BASE_URL;
+---
+
+<Landing title="Resume Tailor | Local-first resume and cover letter workbench">
+    <Hero />
+    <MeasurementBand />
+
+    <section id="workspace" class="section wrap" aria-labelledby="workspace-title">
+        <p class="section-index">
+            <span>&sect;01</span>
+            <span>Workspace model</span>
+        </p>
+        <div class="split">
+            <div class="intro-copy">
+                <SectionHeader
+                    id="workspace-title"
+                    index="01"
+                    label="Workspace model"
+                    title="Plain files on disk."
+                    deck="Every workspace is a regular directory of TOML, Markdown, and JSON files that you can inspect, back up, or track in Git."
+                    bordered={false}
+                    showIndex={false}
+                />
+                <div class="prose">
+                    <p>
+                        Workspaces have three layers: <code>master.toml</code> holds your base
+                        history, each Pulse groups an application cycle with shared layout
+                        defaults, and each Job stores only its field overrides, order, visibility,
+                        JD, and cover letter.
+                    </p>
+                    <p>
+                        You can promote a job edit back to Master after checking which other jobs
+                        it affects, revert any field to inherit again, save an immutable History
+                        snapshot when you apply, or export one job as a <code>.rtjob.json</code>{" "}
+                        archive.
+                    </p>
+                </div>
+            </div>
+            <div class="side-block">
+                <CodeCard filename="workspace layout" code={workspaceTreeSnippet} />
+            </div>
+        </div>
+    </section>
+
+    <section id="typesetting" class="section wrap" aria-labelledby="typesetting-title">
+        <p class="section-index">
+            <span>&sect;02</span>
+            <span>Typst typesetting</span>
+        </p>
+        <div class="split">
+            <div class="intro-copy">
+                <SectionHeader
+                    id="typesetting-title"
+                    index="02"
+                    label="Typst typesetting"
+                    title="Offline PDFs with Typst."
+                    deck="Typst compiles resumes and cover letters natively instead of relying on browser print-to-PDF, so output matches across macOS, Linux, and Windows."
+                    bordered={false}
+                    showIndex={false}
+                />
+                <div class="prose">
+                    <p>
+                        Write summaries, bullets, skills, and cover letters in standard Markdown.
+                        Characters that break raw Typst (like <code>~82%</code>,{" "}
+                        <code>$100k</code>, <code>C#</code>, and <code>Vec&lt;T&gt;</code>) are
+                        escaped automatically.
+                    </p>
+                    <p>
+                        Switch between US Letter and A4, one- or two-column layouts, accent colors,
+                        spacing density, four resume templates, and three cover letter templates, or
+                        edit your own <code>.typ</code> template with a live preview.
+                    </p>
+                </div>
+            </div>
+            <div class="side-block">
+                <TypesettingSpecimen />
+            </div>
+        </div>
+    </section>
+
+    <section id="mcp" class="section wrap" aria-labelledby="mcp-title">
+        <p class="section-index">
+            <span>&sect;03</span>
+            <span>Bring your own agent</span>
+        </p>
+        <div class="split">
+            <div class="intro-copy">
+                <SectionHeader
+                    id="mcp-title"
+                    index="03"
+                    label="Bring your own agent"
+                    title="Use your own agent over MCP."
+                    deck="Resume Tailor works without AI. When you want help tailoring, connect Claude, Cursor, Codex, or another MCP client while the app is open."
+                    bordered={false}
+                    showIndex={false}
+                />
+                <div class="prose">
+                    <p>
+                        Many OAuth subscriptions block third-party embedded chats, and dedicated
+                        agents move faster than an in-app chat panel can. Local MCP endpoints
+                        (stdio and Streamable HTTP) let your agent edit fields live with Follow
+                        mode, inspect rendered PNG previews, and read the five bundled tailoring
+                        manuals while the app stays focused on editing.
+                    </p>
+                </div>
+                <ul class="pill-grid" aria-label="Selected MCP tools">
+                    {mcpTools.map((name) => <li>{name}</li>)}
+                </ul>
+            </div>
+            <div class="side-block">
+                <CodeCard filename="mcp client config" code={mcpConfigSnippet} />
+            </div>
+        </div>
+    </section>
+
+    <section id="download" class="section wrap" aria-labelledby="download-title">
+        <SectionHeader
+            id="download-title"
+            index="04"
+            label="Get Resume Tailor"
+            title="Two ways in."
+            deck="Grab a prebuilt binary for your platform, or build straight from source with Cargo."
+        />
+        <div class="ways">
+            <article class="way">
+                <p class="way-label">Prebuilt releases</p>
+                <p>
+                    Native packages with SHA-256 checksums for macOS arm64 (.dmg), Linux amd64
+                    (.tar.gz), and Windows amd64 (.zip). Moving from v0.1 or v0.2? Import your old
+                    .zip or .json archive from the File menu.
+                </p>
+                <p class="command"><code>SHA256SUMS.txt included on every GitHub Release</code></p>
+                <div class="way-links">
+                    <a href={latestReleaseUrl} rel="noreferrer" target="_blank">Latest release</a>
+                    <a href={`${base}changelog/`}>Release notes</a>
+                </div>
+            </article>
+            <article class="way">
+                <p class="way-label">Build from source</p>
+                <p>
+                    Requires a Rust toolchain (edition 2024). On Linux, install the system libraries
+                    listed in <code>.github/workflows/ci.yaml</code> first.
+                </p>
+                <p class="command">
+                    <code>cargo run --release -p resume-tailor -- [workspace-dir]</code>
+                </p>
+                <div class="way-links">
+                    <a href={`${repoUrl}#building-and-running`} rel="noreferrer" target="_blank">
+                        Build instructions
+                    </a>
+                    <a href={repoUrl} rel="noreferrer" target="_blank">Source code</a>
+                </div>
+            </article>
+        </div>
+    </section>
+
+    <section id="fair-use" class="section wrap" aria-labelledby="fair-use-title">
+        <SectionHeader
+            id="fair-use-title"
+            index="05"
+            label="Fair use"
+            title="Present your real work."
+            deck="Resume Tailor is for framing experience you actually have and can defend in an interview."
+        />
+        <ul class="ledger">
+            {
+                fairUseRules.map((rule) => (
+                    <li>
+                        <span class="ledger-name">{rule.name}</span>
+                        <span class="ledger-desc">{rule.description}</span>
+                    </li>
+                ))
+            }
+        </ul>
+    </section>
+</Landing>
+
+<style>
+    .section {
+        padding-block: var(--space-9) 0;
+    }
+
+    .section-index {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 1rem;
+        margin: 0 0 2.5rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--rule);
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+
+    .split {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: var(--space-8);
+        align-items: start;
+    }
+
+    .side-block {
+        min-width: 0;
+        align-self: center;
+    }
+
+    .prose {
+        max-width: 52ch;
+        margin-top: var(--space-5);
+    }
+
+    .prose p {
+        margin: 0 0 1.1rem;
+        font-size: 1rem;
+        font-weight: 450;
+        line-height: 1.65;
+    }
+
+    .prose p:last-child {
+        margin-bottom: 0;
+    }
+
+    .section code {
+        font-family: var(--font-mono);
+        font-size: 0.92em;
+        font-weight: 500;
+    }
+
+    .pill-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        margin: 1.5rem 0 0;
+        padding: 0;
+        border-top: 1px solid var(--ink);
+        list-style: none;
+    }
+
+    .pill-grid li {
+        padding: 0.45rem 0.5rem 0.45rem 0;
+        border-bottom: 1px solid var(--rule);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+
+    .ways {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-top: var(--space-7);
+        border-top: 1px solid var(--ink);
+    }
+
+    .way {
+        display: flex;
+        flex-direction: column;
+        padding: 1.5rem 1.75rem 1.5rem 0;
+        border-right: 1px solid var(--rule);
+    }
+
+    .way:not(:first-child) {
+        padding-left: 1.75rem;
+    }
+
+    .way:last-child {
+        border-right: 0;
+        padding-right: 0;
+    }
+
+    .way-label {
+        margin: 0 0 1rem;
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+
+    .way p:not(.way-label) {
+        margin: 0;
+        max-width: 38ch;
+        font-size: 0.9375rem;
+        font-weight: 450;
+        line-height: 1.55;
+    }
+
+    .command {
+        margin-top: auto;
+        padding-top: 1.5rem;
+        color: var(--ink);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        font-weight: 500;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
+    .way-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 1.25rem;
+        margin-top: 0.85rem;
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    .ledger {
+        margin: var(--space-6) 0 0;
+        padding: 0;
+        list-style: none;
+        border-top: 1px solid var(--ink);
+    }
+
+    .ledger li {
+        display: grid;
+        grid-template-columns: 15rem minmax(0, 1fr);
+        gap: 1.5rem;
+        align-items: baseline;
+        padding: 1rem 0;
+        border-bottom: 1px solid var(--rule);
+    }
+
+    .ledger-name {
+        font-family: var(--font-mono);
+        font-size: 0.8125rem;
+        font-weight: 600;
+    }
+
+    .ledger-desc {
+        color: var(--ink-soft);
+        font-size: 0.9375rem;
+        line-height: 1.55;
+    }
+
+    @media (max-width: 900px) {
+        .section {
+            padding-top: var(--space-8);
+        }
+
+        .split {
+            grid-template-columns: 1fr;
+            gap: var(--space-6);
+        }
+
+        .ways {
+            grid-template-columns: 1fr;
+        }
+
+        .way {
+            padding: 1.25rem 0;
+            border-right: 0;
+            border-bottom: 1px solid var(--rule);
+        }
+
+        .way:not(:first-child) {
+            padding-left: 0;
+        }
+
+        .way:last-child {
+            border-bottom: 0;
+        }
+
+        .command {
+            margin-top: 0;
+            padding-top: 1rem;
+        }
+    }
+
+    @media (max-width: 600px) {
+        .pill-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .ledger li {
+            grid-template-columns: 1fr;
+            gap: 0.35rem;
+        }
+    }
+</style>

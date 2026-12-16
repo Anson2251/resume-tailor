@@ -1,0 +1,49 @@
+---
+import Landing from "../layouts/Landing.astro";
+import Button from "../components/Button.astro";
+
+const base = import.meta.env.BASE_URL;
+---
+
+<Landing title="Not found | Resume Tailor" canonical={false} noindex={true}>
+    <section class="wrap not-found">
+        <p class="code">404</p>
+        <h1>Page not found.</h1>
+        <p class="copy">The page you asked for does not exist.</p>
+        <div class="actions">
+            <Button href={base}>Back to home</Button>
+        </div>
+    </section>
+</Landing>
+
+<style>
+    .not-found {
+        padding-block: var(--space-9);
+    }
+
+    .code {
+        margin: 0 0 1rem;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+    }
+
+    h1 {
+        margin: 0;
+        font-size: clamp(2.25rem, 4vw, 3.25rem);
+        font-weight: 560;
+        letter-spacing: -0.04em;
+        line-height: 1.05;
+    }
+
+    .copy {
+        margin: 1rem 0 0;
+        color: var(--ink-soft);
+    }
+
+    .actions {
+        margin-top: var(--space-5);
+    }
+</style>

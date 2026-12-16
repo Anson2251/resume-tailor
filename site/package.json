@@ -1,0 +1,28 @@
+{
+  "name": "resume-tailor-site",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.2",
+    "@fontsource-variable/newsreader": "latest",
+    "@fontsource-variable/source-sans-3": "latest",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "astro": "7.5.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "typescript": "^6.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Anson2251/resume-tailor.git"
+  }
+}

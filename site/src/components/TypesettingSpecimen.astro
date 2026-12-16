@@ -1,0 +1,485 @@
+---
+const templates = [
+    { id: "compact", label: "Compact", meta: "1-col · dense · US Letter / A4" },
+    { id: "classic", label: "Classic", meta: "1-col · centered serif · ruled" },
+    { id: "modern", label: "Modern", meta: "2-col · sidebar + main flow" },
+    { id: "minimal", label: "Minimal", meta: "1-col · wide margins · airy" },
+    { id: "letter", label: "Letter", meta: "cover letter · sender + Re: line" },
+];
+---
+
+<figure class="specimen-card" data-specimen>
+    <figcaption class="specimen-bar">
+        <span class="specimen-title">Typesetting specimen</span>
+        <div class="specimen-tabs" role="tablist" aria-label="Template preview">
+            {
+                templates.map((tpl, idx) => (
+                    <button
+                        type="button"
+                        role="tab"
+                        class:list={["spec-tab", { active: idx === 0 }]}
+                        aria-selected={idx === 0 ? "true" : "false"}
+                        data-spec-tab={tpl.id}
+                        data-spec-meta={tpl.meta}
+                    >
+                        {tpl.label}
+                    </button>
+                ))
+            }
+        </div>
+    </figcaption>
+
+    <div class="specimen-stage">
+        <div class="page-frame" aria-label="Stylized Typst page layout illustration">
+            <!-- Architectural crop marks -->
+            <span class="crop tl" aria-hidden="true"></span>
+            <span class="crop tr" aria-hidden="true"></span>
+            <span class="crop bl" aria-hidden="true"></span>
+            <span class="crop br" aria-hidden="true"></span>
+
+            <!-- Compact -->
+            <svg
+                class="sheet active"
+                data-spec-sheet="compact"
+                viewBox="0 0 240 310"
+                role="img"
+                aria-label="Compact single-column dense resume layout"
+            >
+                <rect x="20" y="20" width="96" height="8" fill="currentColor" />
+                <rect x="20" y="33" width="150" height="3" fill="currentColor" opacity="0.45" />
+                <line x1="20" y1="44" x2="220" y2="44" stroke="currentColor" stroke-width="1.2" />
+
+                <rect x="20" y="54" width="54" height="4" fill="currentColor" />
+                <line x1="20" y1="62" x2="220" y2="62" stroke="currentColor" stroke-width="0.6" opacity="0.45" />
+                <rect x="20" y="68" width="110" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="182" y="68" width="38" height="3" fill="currentColor" opacity="0.45" />
+                <rect x="26" y="77" width="190" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="26" y="84" width="176" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="26" y="91" width="164" height="2.6" fill="currentColor" opacity="0.55" />
+
+                <rect x="20" y="104" width="102" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="182" y="104" width="38" height="3" fill="currentColor" opacity="0.45" />
+                <rect x="26" y="113" width="184" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="26" y="120" width="170" height="2.6" fill="currentColor" opacity="0.55" />
+
+                <rect x="20" y="138" width="46" height="4" fill="currentColor" />
+                <line x1="20" y1="146" x2="220" y2="146" stroke="currentColor" stroke-width="0.6" opacity="0.45" />
+                <rect x="20" y="152" width="90" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="26" y="161" width="188" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="26" y="168" width="160" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="20" y="180" width="84" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="26" y="189" width="178" height="2.6" fill="currentColor" opacity="0.55" />
+
+                <rect x="20" y="207" width="52" height="4" fill="currentColor" />
+                <line x1="20" y1="215" x2="220" y2="215" stroke="currentColor" stroke-width="0.6" opacity="0.45" />
+                <rect x="20" y="222" width="128" height="3.5" fill="currentColor" opacity="0.8" />
+                <rect x="182" y="222" width="38" height="3" fill="currentColor" opacity="0.45" />
+                <rect x="20" y="231" width="96" height="2.6" fill="currentColor" opacity="0.5" />
+
+                <rect x="20" y="249" width="38" height="4" fill="currentColor" />
+                <line x1="20" y1="257" x2="220" y2="257" stroke="currentColor" stroke-width="0.6" opacity="0.45" />
+                <rect x="20" y="264" width="194" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="20" y="272" width="172" height="2.8" fill="currentColor" opacity="0.55" />
+            </svg>
+
+            <!-- Classic -->
+            <svg
+                class="sheet"
+                data-spec-sheet="classic"
+                viewBox="0 0 240 310"
+                role="img"
+                aria-label="Classic centered serif resume layout"
+            >
+                <rect x="68" y="22" width="104" height="9" fill="currentColor" />
+                <rect x="48" y="36" width="144" height="3" fill="currentColor" opacity="0.45" />
+                <line x1="24" y1="48" x2="216" y2="48" stroke="currentColor" stroke-width="0.8" />
+                <line x1="24" y1="51" x2="216" y2="51" stroke="currentColor" stroke-width="0.4" opacity="0.5" />
+
+                <rect x="88" y="62" width="64" height="4" fill="currentColor" />
+                <rect x="24" y="74" width="106" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="176" y="74" width="40" height="3" fill="currentColor" opacity="0.45" />
+                <rect x="30" y="84" width="182" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="30" y="92" width="170" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="30" y="100" width="154" height="2.6" fill="currentColor" opacity="0.55" />
+
+                <rect x="24" y="116" width="98" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="176" y="116" width="40" height="3" fill="currentColor" opacity="0.45" />
+                <rect x="30" y="126" width="180" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="30" y="134" width="164" height="2.6" fill="currentColor" opacity="0.55" />
+
+                <line x1="24" y1="150" x2="216" y2="150" stroke="currentColor" stroke-width="0.6" opacity="0.4" />
+                <rect x="92" y="159" width="56" height="4" fill="currentColor" />
+                <rect x="24" y="172" width="120" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="30" y="182" width="180" height="2.6" fill="currentColor" opacity="0.55" />
+                <rect x="30" y="190" width="158" height="2.6" fill="currentColor" opacity="0.55" />
+
+                <line x1="24" y1="208" x2="216" y2="208" stroke="currentColor" stroke-width="0.6" opacity="0.4" />
+                <rect x="92" y="217" width="56" height="4" fill="currentColor" />
+                <rect x="24" y="230" width="136" height="3.5" fill="currentColor" opacity="0.8" />
+                <rect x="176" y="230" width="40" height="3" fill="currentColor" opacity="0.45" />
+                <rect x="24" y="240" width="184" height="2.6" fill="currentColor" opacity="0.5" />
+                <rect x="24" y="256" width="168" height="2.6" fill="currentColor" opacity="0.5" />
+            </svg>
+
+            <!-- Modern 2-column -->
+            <svg
+                class="sheet"
+                data-spec-sheet="modern"
+                viewBox="0 0 240 310"
+                role="img"
+                aria-label="Modern two-column resume layout"
+            >
+                <rect x="20" y="20" width="114" height="9" fill="currentColor" />
+                <rect x="20" y="34" width="76" height="3.5" fill="currentColor" opacity="0.5" />
+                <line x1="20" y1="47" x2="220" y2="47" stroke="currentColor" stroke-width="1.2" />
+
+                <!-- Left sidebar column -->
+                <rect x="20" y="58" width="40" height="3.5" fill="currentColor" />
+                <rect x="20" y="67" width="54" height="2.5" fill="currentColor" opacity="0.5" />
+                <rect x="20" y="74" width="48" height="2.5" fill="currentColor" opacity="0.5" />
+                <rect x="20" y="81" width="52" height="2.5" fill="currentColor" opacity="0.5" />
+
+                <rect x="20" y="102" width="36" height="3.5" fill="currentColor" />
+                <rect x="20" y="111" width="56" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="20" y="118" width="44" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="20" y="125" width="52" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="20" y="132" width="40" height="2.5" fill="currentColor" opacity="0.55" />
+
+                <rect x="20" y="156" width="46" height="3.5" fill="currentColor" />
+                <rect x="20" y="166" width="56" height="3" fill="currentColor" opacity="0.8" />
+                <rect x="20" y="174" width="48" height="2.5" fill="currentColor" opacity="0.5" />
+                <rect x="20" y="181" width="38" height="2.5" fill="currentColor" opacity="0.4" />
+
+                <!-- Vertical divider -->
+                <line x1="88" y1="56" x2="88" y2="284" stroke="currentColor" stroke-width="0.6" opacity="0.4" />
+
+                <!-- Main right column -->
+                <rect x="100" y="58" width="54" height="3.5" fill="currentColor" />
+                <rect x="100" y="69" width="84" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="104" y="78" width="114" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="104" y="85" width="106" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="104" y="92" width="98" height="2.5" fill="currentColor" opacity="0.55" />
+
+                <rect x="100" y="108" width="76" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="104" y="117" width="112" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="104" y="124" width="100" height="2.5" fill="currentColor" opacity="0.55" />
+
+                <rect x="100" y="146" width="48" height="3.5" fill="currentColor" />
+                <rect x="100" y="157" width="80" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="104" y="166" width="114" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="104" y="173" width="102" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="100" y="189" width="74" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="104" y="198" width="110" height="2.5" fill="currentColor" opacity="0.55" />
+                <rect x="104" y="205" width="94" height="2.5" fill="currentColor" opacity="0.55" />
+            </svg>
+
+            <!-- Minimal -->
+            <svg
+                class="sheet"
+                data-spec-sheet="minimal"
+                viewBox="0 0 240 310"
+                role="img"
+                aria-label="Minimal airy single-column resume layout"
+            >
+                <rect x="32" y="30" width="92" height="8" fill="currentColor" />
+                <rect x="32" y="44" width="128" height="2.6" fill="currentColor" opacity="0.4" />
+
+                <rect x="32" y="68" width="42" height="3" fill="currentColor" opacity="0.5" />
+                <rect x="32" y="80" width="104" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="32" y="90" width="174" height="2.5" fill="currentColor" opacity="0.5" />
+                <rect x="32" y="98" width="162" height="2.5" fill="currentColor" opacity="0.5" />
+
+                <rect x="32" y="120" width="96" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="32" y="130" width="170" height="2.5" fill="currentColor" opacity="0.5" />
+                <rect x="32" y="138" width="148" height="2.5" fill="currentColor" opacity="0.5" />
+
+                <rect x="32" y="168" width="40" height="3" fill="currentColor" opacity="0.5" />
+                <rect x="32" y="180" width="88" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="32" y="190" width="168" height="2.5" fill="currentColor" opacity="0.5" />
+                <rect x="32" y="198" width="152" height="2.5" fill="currentColor" opacity="0.5" />
+
+                <rect x="32" y="228" width="46" height="3" fill="currentColor" opacity="0.5" />
+                <rect x="32" y="240" width="124" height="3.5" fill="currentColor" opacity="0.8" />
+                <rect x="32" y="250" width="100" height="2.5" fill="currentColor" opacity="0.45" />
+            </svg>
+
+            <!-- Cover Letter -->
+            <svg
+                class="sheet"
+                data-spec-sheet="letter"
+                viewBox="0 0 240 310"
+                role="img"
+                aria-label="Cover letter layout with sender block, Re line, and paragraphs"
+            >
+                <rect x="28" y="24" width="88" height="8" fill="currentColor" />
+                <rect x="28" y="36" width="120" height="2.6" fill="currentColor" opacity="0.45" />
+                <line x1="28" y1="47" x2="212" y2="47" stroke="currentColor" stroke-width="0.8" />
+
+                <rect x="28" y="60" width="52" height="2.6" fill="currentColor" opacity="0.45" />
+                <rect x="28" y="72" width="72" height="3" fill="currentColor" opacity="0.7" />
+                <rect x="28" y="79" width="90" height="2.6" fill="currentColor" opacity="0.45" />
+
+                <rect x="28" y="96" width="136" height="3.5" fill="currentColor" />
+
+                <rect x="28" y="114" width="184" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="28" y="122" width="178" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="28" y="130" width="144" height="2.8" fill="currentColor" opacity="0.55" />
+
+                <rect x="28" y="148" width="184" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="28" y="156" width="180" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="28" y="164" width="174" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="28" y="172" width="132" height="2.8" fill="currentColor" opacity="0.55" />
+
+                <rect x="28" y="190" width="180" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="28" y="198" width="164" height="2.8" fill="currentColor" opacity="0.55" />
+                <rect x="28" y="206" width="118" height="2.8" fill="currentColor" opacity="0.55" />
+
+                <rect x="28" y="228" width="46" height="2.8" fill="currentColor" opacity="0.6" />
+                <rect x="28" y="242" width="68" height="4" fill="currentColor" opacity="0.85" />
+                <rect x="28" y="251" width="98" height="2.4" fill="currentColor" opacity="0.45" />
+            </svg>
+        </div>
+
+        <p class="stage-meta" data-spec-meta-out>1-col · dense · US Letter / A4</p>
+    </div>
+
+    <div class="font-strip" aria-label="Bundled font categories">
+        <div class="font-cell">
+            <span class="font-sample serif">Aa</span>
+            <span class="font-label">5 Serif</span>
+            <span class="font-names">Libertinus, EB Garamond, CMU, TeX Gyre, NCM</span>
+        </div>
+        <div class="font-cell">
+            <span class="font-sample sans">Aa</span>
+            <span class="font-label">4 Sans</span>
+            <span class="font-names">Source Sans 3, Lato, Libertinus, Atkinson</span>
+        </div>
+        <div class="font-cell">
+            <span class="font-sample mono">Aa</span>
+            <span class="font-label">2 Mono</span>
+            <span class="font-names">IBM Plex Mono, DejaVu Sans Mono</span>
+        </div>
+    </div>
+</figure>
+
+<script>
+    for (const root of document.querySelectorAll("[data-specimen]")) {
+        const tabs = root.querySelectorAll<HTMLButtonElement>("[data-spec-tab]");
+        const sheets = root.querySelectorAll<SVGElement>("[data-spec-sheet]");
+        const metaOut = root.querySelector<HTMLElement>("[data-spec-meta-out]");
+
+        for (const tab of tabs) {
+            tab.addEventListener("click", () => {
+                const target = tab.dataset.specTab;
+                for (const t of tabs) {
+                    const active = t === tab;
+                    t.classList.toggle("active", active);
+                    t.setAttribute("aria-selected", active ? "true" : "false");
+                }
+                for (const sheet of sheets) {
+                    sheet.classList.toggle("active", sheet.dataset.specSheet === target);
+                }
+                if (metaOut && tab.dataset.specMeta) {
+                    metaOut.textContent = tab.dataset.specMeta;
+                }
+            });
+        }
+    }
+</script>
+
+<style>
+    .specimen-card {
+        margin: 0;
+        border: 1px solid var(--rule);
+        background: var(--paper);
+    }
+
+    .specimen-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem 1rem;
+        padding: 0.45rem 0.75rem;
+        border-bottom: 1px solid var(--rule);
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+    }
+
+    .specimen-title {
+        color: var(--muted);
+    }
+
+    .specimen-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+
+    .spec-tab {
+        padding: 0.25rem 0.45rem;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        letter-spacing: inherit;
+        text-transform: inherit;
+        cursor: pointer;
+    }
+
+    .spec-tab:hover {
+        color: var(--ink);
+        border-color: var(--rule);
+    }
+
+    .spec-tab.active {
+        border-color: var(--hatch-border);
+        background-color: var(--hatch-fill);
+        background-image: var(--hatch-image);
+        color: var(--hatch-ink);
+        text-shadow: var(--shade-shadow);
+    }
+
+    .specimen-stage {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: var(--space-6) var(--space-5) var(--space-4);
+        border-bottom: 1px solid var(--rule);
+    }
+
+    .page-frame {
+        position: relative;
+        width: min(260px, 100%);
+        aspect-ratio: 240 / 310;
+        border: 1px solid var(--ink);
+        background: var(--paper);
+        color: var(--ink);
+    }
+
+    .crop {
+        position: absolute;
+        width: 8px;
+        height: 8px;
+        pointer-events: none;
+    }
+
+    .crop.tl {
+        top: -8px;
+        left: -8px;
+        border-right: 1px solid var(--rule);
+        border-bottom: 1px solid var(--rule);
+    }
+
+    .crop.tr {
+        top: -8px;
+        right: -8px;
+        border-left: 1px solid var(--rule);
+        border-bottom: 1px solid var(--rule);
+    }
+
+    .crop.bl {
+        bottom: -8px;
+        left: -8px;
+        border-right: 1px solid var(--rule);
+        border-top: 1px solid var(--rule);
+    }
+
+    .crop.br {
+        bottom: -8px;
+        right: -8px;
+        border-left: 1px solid var(--rule);
+        border-top: 1px solid var(--rule);
+    }
+
+    .sheet {
+        display: none;
+        width: 100%;
+        height: 100%;
+    }
+
+    .sheet.active {
+        display: block;
+    }
+
+    .stage-meta {
+        margin: var(--space-4) 0 0;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 500;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    .font-strip {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .font-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        padding: 0.9rem 0.9rem;
+        border-right: 1px solid var(--rule);
+    }
+
+    .font-cell:last-child {
+        border-right: 0;
+    }
+
+    .font-sample {
+        font-size: 1.5rem;
+        line-height: 1.1;
+        color: var(--ink);
+    }
+
+    .font-sample.serif {
+        font-family: var(--font-display);
+        font-weight: 500;
+    }
+
+    .font-sample.sans {
+        font-family: var(--font-sans);
+        font-weight: 600;
+    }
+
+    .font-sample.mono {
+        font-family: var(--font-mono);
+        font-weight: 500;
+    }
+
+    .font-label {
+        font-family: var(--font-mono);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+    }
+
+    .font-names {
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.625rem;
+        line-height: 1.45;
+    }
+
+    @media (max-width: 560px) {
+        .font-strip {
+            grid-template-columns: 1fr;
+        }
+
+        .font-cell {
+            border-right: 0;
+            border-bottom: 1px solid var(--rule);
+        }
+
+        .font-cell:last-child {
+            border-bottom: 0;
+        }
+    }
+</style>

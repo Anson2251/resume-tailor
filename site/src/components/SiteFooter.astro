@@ -1,0 +1,90 @@
+---
+import { licenseUrl, releasesUrl, repoUrl } from "../data/content";
+
+const base = import.meta.env.BASE_URL;
+---
+
+<footer class="site-footer">
+    <div class="inner">
+        <div class="top">
+            <a class="mark" href={base}>Resume Tailor</a>
+            <nav aria-label="Footer">
+                <a href={repoUrl} rel="noreferrer" target="_blank">GitHub</a>
+                <a href={releasesUrl} rel="noreferrer" target="_blank">Releases</a>
+                <a href={`${base}changelog/`}>Changelog</a>
+                <a href={licenseUrl} rel="noreferrer" target="_blank">AGPL-3.0</a>
+            </nav>
+        </div>
+        <p class="colophon">
+            GNU AGPL-3.0-or-later. Copyright &copy; 2026 Heyan Zhu and Resume Tailor contributors.
+            Built with Rust, GPUI, Typst, and MuPDF. Set in Newsreader, Source Sans 3, and IBM Plex
+            Mono.
+        </p>
+    </div>
+</footer>
+
+<style>
+    .site-footer {
+        border-top: 1px solid var(--rule);
+        margin-top: var(--space-9);
+    }
+
+    .inner {
+        width: 100%;
+        max-width: var(--max);
+        margin-inline: auto;
+        padding: var(--space-6) var(--margin) var(--space-7);
+    }
+
+    .top {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-5);
+        justify-content: space-between;
+    }
+
+    .mark {
+        font-family: var(--font-display);
+        font-size: 1.35rem;
+        font-weight: 520;
+        letter-spacing: -0.025em;
+        text-decoration: none;
+    }
+
+    nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+
+    nav a {
+        text-decoration: none;
+    }
+
+    nav a:hover {
+        text-decoration: underline;
+        text-decoration-thickness: 2px;
+    }
+
+    .colophon {
+        max-width: 66ch;
+        margin: var(--space-5) 0 0;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        font-weight: 500;
+        line-height: 1.65;
+    }
+
+    @media (max-width: 640px) {
+        .top {
+            flex-direction: column;
+            gap: var(--space-3);
+        }
+    }
+</style>
