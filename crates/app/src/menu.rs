@@ -32,26 +32,7 @@ pub fn init_os_menu(cx: &mut App) {
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
 
-    cx.bind_keys([
-        KeyBinding::new("secondary-q", Quit, None),
-        KeyBinding::new("cmd-h", Hide, None),
-        KeyBinding::new("alt-cmd-h", HideOthers, None),
-        KeyBinding::new("secondary-n", NewJob, None),
-        KeyBinding::new("secondary-shift-n", NewPulse, None),
-        KeyBinding::new("secondary-o", OpenWorkspace, None),
-        KeyBinding::new("secondary-i", ImportArchive, None),
-        KeyBinding::new("secondary-shift-i", ImportJobArchive, None),
-        KeyBinding::new("secondary-1", OpenMaster, None),
-        KeyBinding::new("secondary-2", ShowPulses, None),
-        KeyBinding::new("secondary-3", ShowNotes, None),
-        KeyBinding::new("secondary-4", ShowTemplates, None),
-        KeyBinding::new("secondary-w", CloseWindow, None),
-        KeyBinding::new("secondary-m", Minimize, None),
-        #[cfg(target_os = "macos")]
-        KeyBinding::new("ctrl-cmd-f", ToggleFullScreen, None),
-        #[cfg(not(target_os = "macos"))]
-        KeyBinding::new("f11", ToggleFullScreen, None),
-    ]);
+    cx.bind_keys(default_keybindings());
 
     cx.set_menus(vec![
         Menu::new("Resume Tailor").items([
@@ -95,4 +76,56 @@ pub fn init_os_menu(cx: &mut App) {
         ]),
         Menu::new("Window").items([MenuItem::action("Minimize", Minimize)]),
     ]);
+}
+
+fn default_keybindings() -> Vec<KeyBinding> {
+    #[cfg(target_os = "macos")]
+    {
+        vec![
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-h", Hide, None),
+            KeyBinding::new("alt-cmd-h", HideOthers, None),
+            KeyBinding::new("cmd-n", NewJob, None),
+            KeyBinding::new("cmd-shift-n", NewPulse, None),
+            KeyBinding::new("cmd-o", OpenWorkspace, None),
+            KeyBinding::new("cmd-i", ImportArchive, None),
+            KeyBinding::new("cmd-shift-i", ImportJobArchive, None),
+            KeyBinding::new("cmd-1", OpenMaster, None),
+            KeyBinding::new("cmd-2", ShowPulses, None),
+            KeyBinding::new("cmd-3", ShowNotes, None),
+            KeyBinding::new("cmd-4", ShowTemplates, None),
+            KeyBinding::new("cmd-w", CloseWindow, None),
+            KeyBinding::new("cmd-m", Minimize, None),
+            KeyBinding::new("ctrl-cmd-f", ToggleFullScreen, None),
+        ]
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        vec![
+            KeyBinding::new("ctrl-q", Quit, None),
+            KeyBinding::new("ctrl-n", NewJob, None),
+            KeyBinding::new("ctrl-shift-n", NewPulse, None),
+            KeyBinding::new("ctrl-o", OpenWorkspace, None),
+            KeyBinding::new("ctrl-i", ImportArchive, None),
+            KeyBinding::new("ctrl-shift-i", ImportJobArchive, None),
+            KeyBinding::new("ctrl-1", OpenMaster, None),
+            KeyBinding::new("ctrl-2", ShowPulses, None),
+            KeyBinding::new("ctrl-3", ShowNotes, None),
+            KeyBinding::new("ctrl-4", ShowTemplates, None),
+            KeyBinding::new("ctrl-w", CloseWindow, None),
+            KeyBinding::new("ctrl-m", Minimize, None),
+            KeyBinding::new("f11", ToggleFullScreen, None),
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_keybindings;
+
+    #[test]
+    fn all_default_keybindings_parse_cleanly() {
+        let bindings = default_keybindings();
+        assert!(!bindings.is_empty());
+    }
 }
