@@ -9,6 +9,17 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
+fn temp_dir() -> TempDir {
+    #[cfg(unix)]
+    {
+        TempDir::new_in("/tmp").unwrap()
+    }
+    #[cfg(not(unix))]
+    {
+        TempDir::new().unwrap()
+    }
+}
+
 const ACCEPT_STREAMABLE: &str = "application/json, text/event-stream";
 
 /// Parse either a plain JSON response or an SSE (`text/event-stream`) response containing a
@@ -81,7 +92,7 @@ fn ephemeral_http_config(stateless: bool) -> HttpServerConfig {
 
 #[tokio::test]
 async fn streamable_http_session_lifecycle_tools_and_prompts() {
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let (_ipc, sock) = start_test_ipc(&dir);
     let http_srv =
         HttpMcpServer::start(IpcClient::new(&sock), ephemeral_http_config(false)).unwrap();
@@ -303,7 +314,7 @@ async fn streamable_http_session_lifecycle_tools_and_prompts() {
 
 #[tokio::test]
 async fn streamable_http_stateless_json_mode() {
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let (_ipc, sock) = start_test_ipc(&dir);
     let http_srv =
         HttpMcpServer::start(IpcClient::new(&sock), ephemeral_http_config(true)).unwrap();
@@ -364,7 +375,7 @@ async fn streamable_http_stateless_json_mode() {
 
 #[tokio::test]
 async fn streamable_http_returns_clear_error_when_gui_not_running() {
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let missing_sock = dir.path().join("nonexistent.sock");
     let http_srv =
         HttpMcpServer::start(IpcClient::new(&missing_sock), ephemeral_http_config(true)).unwrap();
@@ -399,7 +410,7 @@ async fn streamable_http_returns_clear_error_when_gui_not_running() {
 async fn streamable_http_render_preview_returns_metadata_and_png_image_blocks() {
     use base64::Engine as _;
 
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let (_ipc, sock) = start_test_ipc(&dir);
     let http_srv =
         HttpMcpServer::start(IpcClient::new(&sock), ephemeral_http_config(true)).unwrap();

@@ -33,21 +33,24 @@ pub fn init_os_menu(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
 
     cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("secondary-q", Quit, None),
         KeyBinding::new("cmd-h", Hide, None),
         KeyBinding::new("alt-cmd-h", HideOthers, None),
-        KeyBinding::new("cmd-n", NewJob, None),
-        KeyBinding::new("cmd-shift-n", NewPulse, None),
-        KeyBinding::new("cmd-o", OpenWorkspace, None),
-        KeyBinding::new("cmd-i", ImportArchive, None),
-        KeyBinding::new("cmd-shift-i", ImportJobArchive, None),
-        KeyBinding::new("cmd-1", OpenMaster, None),
-        KeyBinding::new("cmd-2", ShowPulses, None),
-        KeyBinding::new("cmd-3", ShowNotes, None),
-        KeyBinding::new("cmd-4", ShowTemplates, None),
-        KeyBinding::new("cmd-w", CloseWindow, None),
-        KeyBinding::new("cmd-m", Minimize, None),
+        KeyBinding::new("secondary-n", NewJob, None),
+        KeyBinding::new("secondary-shift-n", NewPulse, None),
+        KeyBinding::new("secondary-o", OpenWorkspace, None),
+        KeyBinding::new("secondary-i", ImportArchive, None),
+        KeyBinding::new("secondary-shift-i", ImportJobArchive, None),
+        KeyBinding::new("secondary-1", OpenMaster, None),
+        KeyBinding::new("secondary-2", ShowPulses, None),
+        KeyBinding::new("secondary-3", ShowNotes, None),
+        KeyBinding::new("secondary-4", ShowTemplates, None),
+        KeyBinding::new("secondary-w", CloseWindow, None),
+        KeyBinding::new("secondary-m", Minimize, None),
+        #[cfg(target_os = "macos")]
         KeyBinding::new("ctrl-cmd-f", ToggleFullScreen, None),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("f11", ToggleFullScreen, None),
     ]);
 
     cx.set_menus(vec![

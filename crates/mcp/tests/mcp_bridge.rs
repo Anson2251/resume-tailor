@@ -6,6 +6,17 @@ use serde_json::json;
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
+fn temp_dir() -> TempDir {
+    #[cfg(unix)]
+    {
+        TempDir::new_in("/tmp").unwrap()
+    }
+    #[cfg(not(unix))]
+    {
+        TempDir::new().unwrap()
+    }
+}
+
 #[test]
 fn all_tool_and_prompt_schemas_deserialize_into_rmcp_types() {
     let tools = tool_definitions();
@@ -28,7 +39,7 @@ fn all_tool_and_prompt_schemas_deserialize_into_rmcp_types() {
 
 #[test]
 fn headless_mode_is_rejected_with_clear_error() {
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let sock = dir.path().join("nonexistent.sock");
     let client = IpcClient::new(&sock);
     let err = client.call(1, "list_pulses", json!({})).unwrap_err();
@@ -39,7 +50,7 @@ fn headless_mode_is_rejected_with_clear_error() {
 
 #[test]
 fn end_to_end_ipc_bridge_dispatch_ordering_dry_run_and_pdf_export() {
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let ws_dir = dir.path().join("COOP");
     let sock = dir.path().join("gui.sock");
 
@@ -425,7 +436,7 @@ fn end_to_end_ipc_bridge_dispatch_ordering_dry_run_and_pdf_export() {
 
 #[test]
 fn manual_tools_list_and_read_over_ipc() {
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let ws_dir = dir.path().join("MANUALS");
     let sock = dir.path().join("gui.sock");
 
@@ -544,7 +555,7 @@ fn manual_tools_list_and_read_over_ipc() {
 
 #[test]
 fn set_contact_updates_master_contact_over_ipc() {
-    let dir = TempDir::new_in("/tmp").unwrap();
+    let dir = temp_dir();
     let ws_dir = dir.path().join("ws");
     let sock = dir.path().join("gui.sock");
 
