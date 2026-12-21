@@ -1,16 +1,16 @@
 use crate::icons::{fluent_icon, FluentIcon};
 use crate::menu::{
     About, CloseWindow, ImportArchive, ImportJobArchive, Licenses, Minimize, NewJob, NewPulse,
-    OpenMaster, OpenWorkspace, ShowNotes, ShowPulses, ShowTemplates, ToggleFullScreen,
+    OpenMaster, OpenWorkspace, Search, ShowNotes, ShowPulses, ShowTemplates, ToggleFullScreen,
 };
 use crate::panels::dialogs::{
     open_about_dialog, open_job_import_reconcile_dialog, open_licenses_dialog,
     open_new_cycle_dialog, open_new_job_dialog,
 };
 use crate::panels::{
-    CoverLetterPanel, CyclesPanel, DocumentEditorPanel, ExplorerAction, ExplorerPanel,
-    HistoryPanel, JdPanel, NotesPanel, OutlineJump, OutlinePanel, PdfPreviewPanel, PreviewTarget,
-    TemplatesPanel,
+    open_search_dialog, CoverLetterPanel, CyclesPanel, DocumentEditorPanel, ExplorerAction,
+    ExplorerPanel, HistoryPanel, JdPanel, NotesPanel, OutlineJump, OutlinePanel, PdfPreviewPanel,
+    PreviewTarget, SearchDialogBody, TemplatesPanel,
 };
 use crate::state::{McpFocusTarget, SharedAppState};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -20,10 +20,10 @@ use gpui_kit::component::dock::{
 use gpui_kit::component::list::ListItem;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, Sizable};
+use gpui_kit::component::{ActiveTheme, Sizable, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use resume_tailor_core::Scope;
+use resume_tailor_core::{Scope, SearchTarget};
 use resume_tailor_mcp::ActivityEvent;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -73,6 +73,8 @@ pub struct WorkbenchView {
     last_mcp_active: bool,
     follow_llm: bool,
     last_followed_seq: u64,
+    search_dialog: Option<WeakEntity<SearchDialogBody>>,
+    last_search_query: String,
 }
 
 impl WorkbenchView {
@@ -304,6 +306,8 @@ impl WorkbenchView {
             last_mcp_active: false,
             follow_llm: false,
             last_followed_seq: 0,
+            search_dialog: None,
+            last_search_query: String::new(),
         }
     }
 
@@ -921,6 +925,138 @@ impl WorkbenchView {
             }
         }
     }
+
+    fn open_global_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if window.has_active_dialog(cx) {
+            if let Some(weak) = &self.search_dialog {
+                if let Some(body) = weak.upgrade() {
+                    let fh = body.read(cx).query_focus_handle(cx);
+                    fh.focus(window, cx);
+                    return;
+                }
+            }
+        }
+        let weak_query = cx.entity().downgrade();
+        let weak_select = cx.entity().downgrade();
+        let weak_close = cx.entity().downgrade();
+        let dialog_weak = open_search_dialog(
+            self.state.clone(),
+            self.last_search_query.clone(),
+            window,
+            cx,
+            move |q, cx| {
+                let _ = weak_query.update(cx, |view, _| {
+                    view.last_search_query = q;
+                });
+            },
+            move |target, window, cx| {
+                let _ = weak_select.update(cx, |view, cx| {
+                    view.search_dialog = None;
+                    view.jump_to_search_target(target, window, cx);
+                });
+            },
+            move |_, cx| {
+                let _ = weak_close.update(cx, |view, _| {
+                    view.search_dialog = None;
+                });
+            },
+        );
+        self.search_dialog = Some(dialog_weak);
+    }
+
+    fn jump_to_search_target(
+        &mut self,
+        target: SearchTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            SearchTarget::Master {
+                section_id,
+                item_id,
+            } => {
+                if !matches!(self.active_tab, WorkbenchTab::Pulse(_)) {
+                    let first_pulse = self
+                        .state
+                        .lock()
+                        .unwrap()
+                        .workspace
+                        .pulses
+                        .keys()
+                        .next()
+                        .cloned();
+                    if let Some(p) = first_pulse {
+                        self.select_pulse(p, cx);
+                    }
+                }
+                self.handle_explorer_action(
+                    ExplorerAction::OpenEditor(Scope::Master),
+                    window,
+                    cx,
+                );
+                if item_id.is_some() || section_id.is_some() {
+                    if let Some(weak) = self.editor_entities.get(&Scope::Master) {
+                        if let Some(ed) = weak.upgrade() {
+                            ed.update(cx, |panel, cx| {
+                                panel.reveal_target(
+                                    item_id.as_deref(),
+                                    section_id.as_deref(),
+                                    cx,
+                                );
+                            });
+                        }
+                    }
+                }
+            }
+            SearchTarget::JobResume {
+                pulse,
+                handle,
+                section_id,
+                item_id,
+            } => {
+                let scope = Scope::Job { pulse, handle };
+                self.handle_explorer_action(
+                    ExplorerAction::OpenEditor(scope.clone()),
+                    window,
+                    cx,
+                );
+                if item_id.is_some() || section_id.is_some() {
+                    if let Some(weak) = self.editor_entities.get(&scope) {
+                        if let Some(ed) = weak.upgrade() {
+                            ed.update(cx, |panel, cx| {
+                                panel.reveal_target(
+                                    item_id.as_deref(),
+                                    section_id.as_deref(),
+                                    cx,
+                                );
+                            });
+                        }
+                    }
+                }
+            }
+            SearchTarget::JobLetter { pulse, handle } => {
+                self.handle_explorer_action(
+                    ExplorerAction::OpenLetter { pulse, handle },
+                    window,
+                    cx,
+                );
+            }
+            SearchTarget::JobJd { pulse, handle } => {
+                self.handle_explorer_action(
+                    ExplorerAction::OpenJd { pulse, handle },
+                    window,
+                    cx,
+                );
+            }
+            SearchTarget::Note { id } => {
+                self.active_tab = WorkbenchTab::Notes;
+                self.notes_panel.update(cx, |panel, cx| {
+                    panel.open_note(id, window, cx);
+                });
+                cx.notify();
+            }
+        }
+    }
 }
 
 impl Render for WorkbenchView {
@@ -1169,6 +1305,9 @@ impl Render for WorkbenchView {
             .on_action(cx.listener(|this, _: &ImportJobArchive, window, cx| {
                 this.trigger_import_job_archive(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &Search, window, cx| {
+                this.open_global_search(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &OpenMaster, window, cx| {
                 let pulse = this.state.lock().unwrap().workspace.pulses.keys().next().cloned();
                 if let Some(p) = pulse {
@@ -1323,6 +1462,21 @@ impl Render for WorkbenchView {
                             }
                         }
 
+                        right_bar = right_bar.child(
+                            Button::new("btn-global-search")
+                                .ghost()
+                                .xsmall()
+                                .tooltip(if cfg!(target_os = "macos") {
+                                    "Search notes & profiles (⌘K)"
+                                } else {
+                                    "Search notes & profiles (Ctrl+K)"
+                                })
+                                .child(fluent_icon(FluentIcon::Search, theme.muted_foreground))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_global_search(window, cx);
+                                })),
+                        );
+
                         right_bar.child(
                             Popover::new("status-mcp-popover")
                             .anchor(Anchor::BottomRight)
@@ -1330,6 +1484,11 @@ impl Render for WorkbenchView {
                                 Button::new("btn-mcp-status")
                                     .ghost()
                                     .xsmall()
+                                    .tooltip(if mcp_running {
+                                        "MCP Server (Running)"
+                                    } else {
+                                        "MCP Server (Offline)"
+                                    })
                                     .child(fluent_icon(FluentIcon::Plug, icon_color)),
                             )
                             .content(move |_, _, cx| {

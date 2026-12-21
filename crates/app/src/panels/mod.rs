@@ -8,6 +8,7 @@ pub mod letter;
 pub mod notes;
 pub mod outline;
 pub mod preview;
+pub mod search;
 pub mod templates;
 
 pub use cycles::CyclesPanel;
@@ -19,4 +20,5 @@ pub use letter::CoverLetterPanel;
 pub use notes::NotesPanel;
 pub use outline::{OutlineJump, OutlinePanel};
 pub use preview::{PdfPreviewPanel, PreviewTarget};
+pub use search::{open_search_dialog, SearchDialogBody};
 pub use templates::TemplatesPanel;

@@ -66,6 +66,10 @@ impl NotesPanel {
         this
     }
 
+    pub fn open_note(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_note(id, window, cx);
+    }
+
     fn select_note(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let note = {
             let guard = self.state.lock().unwrap();

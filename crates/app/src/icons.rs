@@ -18,6 +18,7 @@ pub enum FluentIcon {
     Edit,
     History,
     ReorderDots,
+    Search,
     Shapes,
     List,
     Plug,
@@ -46,6 +47,7 @@ impl FluentIcon {
             Self::Edit => "fluent/edit.svg",
             Self::History => "fluent/history.svg",
             Self::ReorderDots => "fluent/reorder_dots.svg",
+            Self::Search => "fluent/search.svg",
             Self::Shapes => "fluent/shapes.svg",
             Self::List => "fluent/list.svg",
             Self::Plug => "fluent/plug.svg",
@@ -74,6 +76,7 @@ impl FluentIcon {
             Self::Edit => include_bytes!("../assets/icons/edit.svg"),
             Self::History => include_bytes!("../assets/icons/history.svg"),
             Self::ReorderDots => include_bytes!("../assets/icons/reorder_dots.svg"),
+            Self::Search => include_bytes!("../assets/icons/search.svg"),
             Self::Shapes => include_bytes!("../assets/icons/shapes.svg"),
             Self::List => include_bytes!("../assets/icons/list.svg"),
             Self::Plug => include_bytes!("../assets/icons/plug.svg"),
@@ -85,7 +88,7 @@ impl FluentIcon {
         }
     }
 
-    const ALL: [Self; 23] = [
+    const ALL: [Self; 24] = [
         Self::Add,
         Self::ArrowUp,
         Self::ArrowDown,
@@ -101,6 +104,7 @@ impl FluentIcon {
         Self::Edit,
         Self::History,
         Self::ReorderDots,
+        Self::Search,
         Self::Shapes,
         Self::List,
         Self::Plug,
