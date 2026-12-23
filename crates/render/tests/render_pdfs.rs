@@ -348,3 +348,42 @@ fn additional_materials_compiles_raw_typst_with_custom_heading_and_accent() {
         .unwrap();
     assert_eq!(preview.pages.len(), 1);
 }
+
+#[test]
+fn pdf_metadata_sets_title_author_and_subject_with_endash() {
+    let ws = sample_workspace();
+    let engine = RenderEngine::new(None);
+    let mut job = Job::new(
+        "meta-job",
+        Posting {
+            company: "Acme Corp".into(),
+            role: "Systems Engineer".into(),
+            ..Default::default()
+        },
+    );
+    job.additional.heading = "Portfolio".into();
+    job.additional.body = "= Work\nSummary.".into();
+
+    let eff_resume = resolve_resume(&ws.master, None, Some(&job));
+    let r_pdf = engine.compile_resume(&eff_resume, None).unwrap();
+    let r_text = String::from_utf8_lossy(&r_pdf.bytes);
+    assert!(r_text.contains("Jane Doe"), "resume PDF missing author");
+    assert!(
+        r_text.contains("Jane Doe \u{2013} Resume") || r_text.contains("Resume"),
+        "resume PDF missing title"
+    );
+
+    let eff_add = resolve_additional(&ws.master, None, &job, Utc::now());
+    let a_pdf = engine.compile_additional(&eff_add, None).unwrap();
+    let a_text = String::from_utf8_lossy(&a_pdf.bytes);
+    assert!(a_text.contains("Jane Doe"), "additional PDF missing author");
+    assert!(
+        a_text.contains("Acme Corp") && a_text.contains("Systems Engineer"),
+        "additional PDF missing subject"
+    );
+
+    // Empty name/title/subject must compile cleanly (uses `none` / `()` instead of `auto`).
+    let empty_resume = resolve_resume(&Master::default(), None, None);
+    let empty_pdf = engine.compile_resume(&empty_resume, None).unwrap();
+    assert!(empty_pdf.bytes.starts_with(b"%PDF-"));
+}

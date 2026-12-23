@@ -1,3 +1,6 @@
+use crate::icons::{fluent_icon, FluentIcon};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
@@ -244,6 +247,8 @@ impl PageViewportState {
 
         let mut diagnostics = div().flex().flex_col().gap_1();
         if let Some(err) = &self.error {
+            let err_copy = err.clone();
+            let err_text = err.clone();
             diagnostics = diagnostics.child(
                 div()
                     .mx_3()
@@ -253,12 +258,57 @@ impl PageViewportState {
                     .bg(theme.danger.opacity(0.15))
                     .border_1()
                     .border_color(theme.danger)
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .child(format!("Preview error (showing last good render): {err}")),
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.danger)
+                                    .child(if self.pages.is_empty() {
+                                        "Typst compile error"
+                                    } else {
+                                        "Typst compile error (showing last good render)"
+                                    }),
+                            )
+                            .child(
+                                Button::new(ElementId::Name(
+                                    format!("{id_prefix}-copy-error-btn").into(),
+                                ))
+                                .ghost()
+                                .xsmall()
+                                .tooltip("Copy error")
+                                .child(fluent_icon(FluentIcon::Copy, theme.danger))
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        err_copy.clone(),
+                                    ));
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id(ElementId::Name(format!("{id_prefix}-error-scroll").into()))
+                            .max_h(px(140.0))
+                            .overflow_y_scrollbar()
+                            .font_family("DejaVu Sans Mono")
+                            .text_xs()
+                            .text_color(theme.danger)
+                            .whitespace_normal()
+                            .child(err_text),
+                    ),
             );
         }
-        for ferr in &self.field_errors {
+        for (idx, ferr) in self.field_errors.iter().enumerate() {
+            let ferr_copy = ferr.clone();
+            let ferr_text = ferr.clone();
             diagnostics = diagnostics.child(
                 div()
                     .mx_3()
@@ -268,9 +318,30 @@ impl PageViewportState {
                     .bg(theme.warning.opacity(0.15))
                     .border_1()
                     .border_color(theme.warning)
-                    .text_xs()
-                    .text_color(theme.warning)
-                    .child(format!("Typst field diagnostic: {ferr}")),
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(theme.warning)
+                            .child(format!("Typst field diagnostic: {ferr_text}")),
+                    )
+                    .child(
+                        Button::new(ElementId::Name(
+                            format!("{id_prefix}-copy-ferr-{idx}").into(),
+                        ))
+                        .ghost()
+                        .xsmall()
+                        .tooltip("Copy diagnostic")
+                        .child(fluent_icon(FluentIcon::Copy, theme.warning))
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(ferr_copy.clone()));
+                        }),
+                    ),
             );
         }
 

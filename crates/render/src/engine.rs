@@ -143,18 +143,36 @@ struct AdditionalTemplateInput {
 }
 
 #[derive(Serialize)]
+struct DocumentMetaInput {
+    title: String,
+    author: String,
+    subject: String,
+}
+
+#[derive(Serialize)]
 struct CombinedPayload<D, S> {
     data: D,
     style: S,
+    meta: DocumentMetaInput,
 }
 
 const RESUME_MAIN_TYP: &str = r#"#import "/template.typ": render
 #let payload = json("/data.json")
+#set document(
+  title: if payload.meta.title != "" { payload.meta.title } else { none },
+  author: if payload.meta.author != "" { payload.meta.author } else { () },
+  description: if payload.meta.subject != "" { payload.meta.subject } else { none },
+)
 #render(payload.data, payload.style)
 "#;
 
 const ADDITIONAL_MAIN_TYP: &str = r#"#import "/template.typ": render
 #let payload = json("/data.json")
+#set document(
+  title: if payload.meta.title != "" { payload.meta.title } else { none },
+  author: if payload.meta.author != "" { payload.meta.author } else { () },
+  description: if payload.meta.subject != "" { payload.meta.subject } else { none },
+)
 #render(payload.data, payload.style, include "/body.typ")
 "#;
 
@@ -486,6 +504,15 @@ fn sanitize_markup_field(
     }
 }
 
+fn join_endash(left: &str, right: &str) -> String {
+    match (left.trim().is_empty(), right.trim().is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => left.trim().to_string(),
+        (true, false) => right.trim().to_string(),
+        (false, false) => format!("{} \u{2013} {}", left.trim(), right.trim()),
+    }
+}
+
 fn build_resume_payload(
     resume: &EffectiveResume,
     field_errors: &mut Vec<FieldDiagnostic>,
@@ -543,6 +570,11 @@ fn build_resume_payload(
                 PaperSize::Letter => "letter",
             },
         },
+        meta: DocumentMetaInput {
+            title: join_endash(&resume.contact.full_name, "Resume"),
+            author: resume.contact.full_name.trim().to_string(),
+            subject: resume.title.value.trim().to_string(),
+        },
     }
 }
 
@@ -572,6 +604,15 @@ fn build_letter_payload(
                 PaperSize::Letter => "letter",
             },
         },
+        meta: DocumentMetaInput {
+            title: join_endash(&letter.sender.full_name, "Cover Letter"),
+            author: letter.sender.full_name.trim().to_string(),
+            subject: if !letter.re_line.trim().is_empty() {
+                letter.re_line.trim().to_string()
+            } else {
+                join_endash(&letter.posting.company, &letter.posting.role)
+            },
+        },
     }
 }
 
@@ -593,6 +634,23 @@ fn build_additional_payload(
                 PaperSize::A4 => "a4",
                 PaperSize::Letter => "letter",
             },
+        },
+        meta: {
+            let doc_heading = if additional.heading.trim().is_empty() {
+                "Additional Materials"
+            } else {
+                additional.heading.trim()
+            };
+            let posting_label = join_endash(&additional.posting.company, &additional.posting.role);
+            DocumentMetaInput {
+                title: join_endash(&additional.sender.full_name, doc_heading),
+                author: additional.sender.full_name.trim().to_string(),
+                subject: if !posting_label.is_empty() {
+                    posting_label
+                } else {
+                    doc_heading.to_string()
+                },
+            }
         },
     }
 }
