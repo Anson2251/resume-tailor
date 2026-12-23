@@ -438,3 +438,29 @@ fn legacy_letter_typ_loads_and_migrates_to_letter_md_on_save() {
         "Dear hiring team,\n\nLegacy letter."
     );
 }
+
+#[test]
+fn additional_materials_roundtrips_and_is_excluded_from_attachments() {
+    let dir = TempDir::new().unwrap();
+    let store = WorkspaceStore::new(dir.path());
+    store.init().unwrap();
+
+    let pulse = Pulse::new("Cycle 1");
+    store.save_pulse(&pulse).unwrap();
+    let mut job = Job::new("portfolio-role", Posting::default());
+    job.additional.heading = "Design Portfolio".into();
+    job.additional.body = "= Selected Work\n- Item A\n- Item B\n".into();
+    store.save_job("Cycle 1", &job).unwrap();
+
+    let job_dir = store.job_dir("Cycle 1", "portfolio-role");
+    assert!(job_dir.join("additional.typ").exists());
+    assert!(store
+        .list_attachments("Cycle 1", "portfolio-role")
+        .unwrap()
+        .is_empty());
+
+    let loaded = store.load_workspace().unwrap();
+    let loaded_job = &loaded.jobs[&("Cycle 1".into(), "portfolio-role".into())];
+    assert_eq!(loaded_job.additional.heading, "Design Portfolio");
+    assert_eq!(loaded_job.additional.body, "= Selected Work\n- Item A\n- Item B\n");
+}

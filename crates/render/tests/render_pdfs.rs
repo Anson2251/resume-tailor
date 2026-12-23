@@ -311,3 +311,40 @@ fn custom_contact_fields_compile_across_all_templates() {
         );
     }
 }
+
+#[test]
+fn additional_materials_compiles_raw_typst_with_custom_heading_and_accent() {
+    let mut ws = sample_workspace();
+    ws.master.layout.accent = "#8f1d2c".into();
+    let mut job = Job::new(
+        "portfolio-job",
+        Posting {
+            company: "Acme Corp".into(),
+            role: "Software Engineer".into(),
+            ..Default::default()
+        },
+    );
+    job.additional.heading = "Portfolio & Additional Requirements".into();
+    job.additional.body = r#"
+= Selected Projects
+#table(
+  columns: (1fr, 2fr),
+  [*Project*], [*Summary*],
+  [Resume Tailor], [Desktop Typst resume editor built in Rust.],
+)
+
+#link("https://example.com")[Live Demo]
+"#
+    .into();
+
+    let eff = resolve_additional(&ws.master, None, &job, Utc::now());
+    let engine = RenderEngine::new(None);
+    let pdf = engine.compile_additional(&eff, None).unwrap();
+    assert!(pdf.bytes.starts_with(b"%PDF-"));
+    assert_eq!(pdf.page_count, 1);
+
+    let preview = engine
+        .render_additional_preview(&eff, None, 1.5)
+        .unwrap();
+    assert_eq!(preview.pages.len(), 1);
+}

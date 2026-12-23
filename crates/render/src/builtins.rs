@@ -15,10 +15,15 @@ const BUILTIN_LETTER: &[(&str, &str)] = &[
     ("minimal", include_str!("templates/letter_minimal.typ")),
 ];
 
+const BUILTIN_ADDITIONAL: &[(&str, &str)] = &[
+    ("plain", include_str!("templates/additional_plain.typ")),
+];
+
 pub fn list_builtin_templates(kind: TemplateKind) -> Vec<TemplateMeta> {
     let slice = match kind {
         TemplateKind::Resume => BUILTIN_RESUME,
         TemplateKind::Letter => BUILTIN_LETTER,
+        TemplateKind::Additional => BUILTIN_ADDITIONAL,
     };
     slice
         .iter()
@@ -30,6 +35,7 @@ pub fn get_builtin_template(kind: TemplateKind, id: &str) -> Option<StoredTempla
     let slice = match kind {
         TemplateKind::Resume => BUILTIN_RESUME,
         TemplateKind::Letter => BUILTIN_LETTER,
+        TemplateKind::Additional => BUILTIN_ADDITIONAL,
     };
     slice.iter().find(|(k, _)| *k == id).map(|(k, src)| StoredTemplate {
         meta: parse_template_header(k, src, true),

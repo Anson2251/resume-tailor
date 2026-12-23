@@ -12,10 +12,10 @@ pub use ids::{generate_slug_id, BuiltinSection, ItemId, Scope, SectionId};
 pub use model::*;
 pub use order::{apply_move, compact_order, resolve_order, MovePosition};
 pub use resolve::{
-    compose_re_line, default_credential_line, resolve_hidden_items, resolve_item_order,
-    resolve_letter, resolve_resume, resolve_section_order, Annotated, EffectiveItem,
-    EffectiveLetter, EffectiveLetterStyle, EffectiveResume, EffectiveSection, EffectiveStyle,
-    ValueSource,
+    compose_re_line, default_credential_line, resolve_additional, resolve_hidden_items,
+    resolve_item_order, resolve_letter, resolve_resume, resolve_section_order, Annotated,
+    EffectiveAdditional, EffectiveItem, EffectiveLetter, EffectiveLetterStyle, EffectiveResume,
+    EffectiveSection, EffectiveStyle, ValueSource,
 };
 pub use search::{
     collect_search_documents, excerpt_for, find_ranges, job_to_document, master_to_document,

@@ -1,5 +1,8 @@
+use crate::icons::{fluent_icon, FluentIcon};
+use crate::panels::PreviewTarget;
 use crate::state::SharedAppState;
 use chrono::Utc;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement;
@@ -24,6 +27,7 @@ pub struct CoverLetterPanel {
     signoff_input: Entity<InputState>,
     credential_input: Entity<InputState>,
     date_custom_input: Entity<InputState>,
+    on_open_preview: Option<Box<dyn Fn(PreviewTarget, &mut Window, &mut App) + 'static>>,
     _subs: Vec<Subscription>,
 }
 
@@ -206,8 +210,17 @@ impl CoverLetterPanel {
             signoff_input,
             credential_input,
             date_custom_input,
+            on_open_preview: None,
             _subs: subs,
         }
+    }
+
+    pub fn with_on_open_preview(
+        mut self,
+        cb: impl Fn(PreviewTarget, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_open_preview = Some(Box::new(cb));
+        self
     }
 
     fn sync_if_external_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -302,66 +315,25 @@ impl Render for CoverLetterPanel {
                     .child(format!("Cover Letter — {}/{}", self.pulse, self.handle)),
             )
             .child(
-                div()
-                    .id("btn-export-letter-pdf")
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(theme.primary)
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.primary_foreground)
-                    .cursor_pointer()
-                    .child("Export Cover Letter PDF")
+                Button::new("btn-open-letter-pdf")
+                    .ghost()
+                    .small()
+                    .tooltip("Cover Letter PDF")
+                    .child(fluent_icon(
+                        FluentIcon::DocumentPdf,
+                        theme.secondary_foreground,
+                    ))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        let exported = {
-                            let guard = this.state.lock().unwrap();
-                            guard
-                                .workspace
-                                .jobs
-                                .get(&(this.pulse.clone(), this.handle.clone()))
-                                .map(|j| {
-                                    let eff = resolve_letter(
-                                        &guard.workspace.master,
-                                        guard.workspace.pulses.get(&this.pulse),
-                                        j,
-                                        Utc::now(),
-                                    );
-                                    match guard.engine.compile_letter(&eff, None) {
-                                        Ok(pdf) => {
-                                            let out = guard
-                                                .store
-                                                .job_dir(&this.pulse, &this.handle)
-                                                .join("cover-letter.pdf");
-                                            match resume_tailor_store::atomic::write_atomic(
-                                                &out,
-                                                &pdf.bytes,
-                                            ) {
-                                                Ok(()) => Ok((out, pdf.page_count)),
-                                                Err(e) => Err(e.to_string()),
-                                            }
-                                        }
-                                        Err(e) => Err(e.to_string()),
-                                    }
-                                })
-                        };
-                        match exported {
-                            Some(Ok((out, page_count))) => {
-                                this.status_msg = Some(format!(
-                                    "Exported {} ({} page(s))",
-                                    out.display(),
-                                    page_count
-                                ));
-                                crate::panels::dialogs::handle_pdf_exported(
-                                    out, page_count, window, cx,
-                                );
-                            }
-                            Some(Err(e)) => {
-                                this.status_msg = Some(format!("Export failed: {e}"));
-                            }
-                            None => {}
+                        if let Some(cb) = &this.on_open_preview {
+                            cb(
+                                PreviewTarget::Letter {
+                                    pulse: this.pulse.clone(),
+                                    handle: this.handle.clone(),
+                                },
+                                window,
+                                cx,
+                            );
                         }
-                        cx.notify();
                     })),
             );
 

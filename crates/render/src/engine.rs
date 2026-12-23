@@ -4,8 +4,8 @@ use crate::markdown::markdown_to_typst;
 use crate::rasterizer::{PageCrop, RenderedPage, RenderedTile};
 use crate::world::VirtualWorld;
 use resume_tailor_core::{
-    Columns, Contact, EffectiveLetter, EffectiveResume, Flow, PaperSize, Posting,
-    TemplateProvenance,
+    Columns, Contact, EffectiveAdditional, EffectiveLetter, EffectiveResume, Flow, PaperSize,
+    Posting, TemplateProvenance,
 };
 use resume_tailor_store::{TemplateKind, TemplateStore};
 use serde::Serialize;
@@ -135,6 +135,14 @@ struct LetterStyleInput {
 }
 
 #[derive(Serialize)]
+struct AdditionalTemplateInput {
+    sender: Contact,
+    posting: Posting,
+    heading: String,
+    date_display: String,
+}
+
+#[derive(Serialize)]
 struct CombinedPayload<D, S> {
     data: D,
     style: S,
@@ -143,6 +151,11 @@ struct CombinedPayload<D, S> {
 const RESUME_MAIN_TYP: &str = r#"#import "/template.typ": render
 #let payload = json("/data.json")
 #render(payload.data, payload.style)
+"#;
+
+const ADDITIONAL_MAIN_TYP: &str = r#"#import "/template.typ": render
+#let payload = json("/data.json")
+#render(payload.data, payload.style, include "/body.typ")
 "#;
 
 /// Compiles resolved resumes and cover letters to PDF bytes using sandboxed native Typst.
@@ -186,6 +199,7 @@ impl RenderEngine {
         let fallback_id = match kind {
             TemplateKind::Resume => "compact",
             TemplateKind::Letter => "classic",
+            TemplateKind::Additional => "plain",
         };
         let tpl = get_builtin_template(kind, fallback_id).expect("default builtin must exist");
         let prov = TemplateProvenance::Builtin {
@@ -343,6 +357,81 @@ impl RenderEngine {
         })
     }
 
+    /// Compile an `EffectiveAdditional` document (raw Typst body) to PDF bytes.
+    pub fn compile_additional(
+        &self,
+        additional: &EffectiveAdditional,
+        override_template: Option<(&str, TemplateProvenance)>,
+    ) -> Result<CompiledPdf, RenderError> {
+        let mut warnings = Vec::new();
+        let (tpl_src, provenance) = match override_template {
+            Some((src, prov)) => (src.to_string(), prov),
+            None => {
+                let (src, prov, warn) =
+                    self.resolve_template(TemplateKind::Additional, "plain");
+                if let Some(w) = warn {
+                    warnings.push(w);
+                }
+                (src, prov)
+            }
+        };
+
+        let payload = build_additional_payload(additional);
+        let doc = compile_additional_doc(&tpl_src, &payload, &additional.body)?;
+        let page_count = doc.pages.len();
+        let bytes = typst_pdf::pdf(&doc, &PdfOptions::default()).map_err(|errs| {
+            RenderError::PdfExport(
+                errs.iter()
+                    .map(|d| Diagnostic {
+                        message: d.message.to_string(),
+                        hints: d.hints.iter().map(|h| h.to_string()).collect(),
+                        file: None,
+                        line: None,
+                    })
+                    .collect(),
+            )
+        })?;
+        Ok(CompiledPdf {
+            bytes,
+            page_count,
+            field_errors: Vec::new(),
+            template_provenance: provenance,
+            warnings,
+        })
+    }
+
+    /// Compile and directly rasterize an `EffectiveAdditional` document to RGBA8 pages.
+    pub fn render_additional_preview(
+        &self,
+        additional: &EffectiveAdditional,
+        override_template: Option<(&str, TemplateProvenance)>,
+        pixel_per_pt: f32,
+    ) -> Result<CompiledPreview, RenderError> {
+        let mut warnings = Vec::new();
+        let (tpl_src, provenance) = match override_template {
+            Some((src, prov)) => (src.to_string(), prov),
+            None => {
+                let (src, prov, warn) =
+                    self.resolve_template(TemplateKind::Additional, "plain");
+                if let Some(w) = warn {
+                    warnings.push(w);
+                }
+                (src, prov)
+            }
+        };
+
+        let payload = build_additional_payload(additional);
+        let doc = Arc::new(compile_additional_doc(&tpl_src, &payload, &additional.body)?);
+        let pages = render_doc_pages(&doc, pixel_per_pt);
+        Ok(CompiledPreview {
+            doc,
+            pages,
+            field_errors: Vec::new(),
+            template_provenance: provenance,
+            warnings,
+        })
+    }
+
     /// Validate a user-pasted template against both an empty resume and a populated sample.
     pub fn validate_resume_template(
         &self,
@@ -484,6 +573,46 @@ fn build_letter_payload(
             },
         },
     }
+}
+
+fn build_additional_payload(
+    additional: &EffectiveAdditional,
+) -> CombinedPayload<AdditionalTemplateInput, LetterStyleInput> {
+    CombinedPayload {
+        data: AdditionalTemplateInput {
+            sender: additional.sender.clone(),
+            posting: additional.posting.clone(),
+            heading: additional.heading.clone(),
+            date_display: additional.date_display.clone(),
+        },
+        style: LetterStyleInput {
+            accent: additional.style.accent.value.clone(),
+            font: additional.style.font.value.clone(),
+            density: additional.style.density.value,
+            paper: match additional.style.paper.value {
+                PaperSize::A4 => "a4",
+                PaperSize::Letter => "letter",
+            },
+        },
+    }
+}
+
+fn compile_additional_doc<T: Serialize>(
+    template_source: &str,
+    payload: &T,
+    body_source: &str,
+) -> Result<PagedDocument, RenderError> {
+    let json_bytes = serde_json::to_vec(payload)?;
+    let world = VirtualWorld::new(ADDITIONAL_MAIN_TYP.to_string())
+        .with_source("/lib.typ", SHARED_LIB_TYP.to_string())
+        .with_source("/template.typ", template_source.to_string())
+        .with_source("/body.typ", body_source.to_string())
+        .with_bytes("/data.json", json_bytes);
+
+    let output = typst::compile::<PagedDocument>(&world);
+    output.output.map_err(|errs| {
+        RenderError::Compile(errs.iter().map(|d| map_diagnostic(&world, d)).collect())
+    })
 }
 
 fn compile_doc_with_template<T: Serialize>(

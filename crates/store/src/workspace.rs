@@ -2,8 +2,9 @@ use crate::atomic::{read_json, read_toml, write_atomic, write_json_atomic, write
 use crate::error::StoreError;
 use chrono::{DateTime, Utc};
 use resume_tailor_core::{
-    DateMode, Job, LayoutPatch, Letter, LetterStylePatch, Master, Note, Overrides, Posting, Pulse,
-    Snapshot, Status, Tailoring, Workspace, SCHEMA_VERSION,
+    AdditionalMaterials, DateMode, Job, LayoutPatch, Letter, LetterStylePatch, Master, Note,
+    Overrides, Posting, Pulse, Snapshot, Status, Tailoring, Workspace, DEFAULT_ADDITIONAL_HEADING,
+    SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ pub const JOB_FILE: &str = "job.toml";
 pub const JD_FILE: &str = "jd.md";
 pub const LETTER_FILE: &str = "letter.md";
 pub const LEGACY_LETTER_FILE: &str = "letter.typ";
+pub const ADDITIONAL_FILE: &str = "additional.typ";
 pub const NOTES_DIR: &str = "notes";
 pub const SNAPSHOTS_DIR: &str = "snapshots";
 pub const ATTACHMENTS_DIR: &str = "attachments";
@@ -28,6 +30,12 @@ pub struct WorkspaceConfig {
     pub schema_version: u32,
     pub resume_output_name: String,
     pub letter_output_name: String,
+    #[serde(default = "default_additional_output_name")]
+    pub additional_output_name: String,
+}
+
+fn default_additional_output_name() -> String {
+    "additional-materials.pdf".to_string()
 }
 
 impl Default for WorkspaceConfig {
@@ -36,6 +44,7 @@ impl Default for WorkspaceConfig {
             schema_version: SCHEMA_VERSION,
             resume_output_name: "resume.pdf".to_string(),
             letter_output_name: "cover-letter.pdf".to_string(),
+            additional_output_name: default_additional_output_name(),
         }
     }
 }
@@ -57,6 +66,26 @@ struct JobFile {
     tailoring: Tailoring,
     #[serde(default)]
     letter: LetterMeta,
+    #[serde(default)]
+    additional: AdditionalMeta,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct AdditionalMeta {
+    #[serde(default = "default_additional_heading")]
+    heading: String,
+}
+
+fn default_additional_heading() -> String {
+    DEFAULT_ADDITIONAL_HEADING.to_string()
+}
+
+impl Default for AdditionalMeta {
+    fn default() -> Self {
+        Self {
+            heading: default_additional_heading(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -89,10 +118,20 @@ impl JobFile {
                 show_re_line: job.letter.show_re_line,
                 style: job.letter.style.clone(),
             },
+            additional: AdditionalMeta {
+                heading: job.additional.heading.clone(),
+            },
         }
     }
 
-    fn into_job(self, handle: String, jd: String, letter_body: String, snapshots: Vec<Snapshot>) -> Job {
+    fn into_job(
+        self,
+        handle: String,
+        jd: String,
+        letter_body: String,
+        additional_body: String,
+        snapshots: Vec<Snapshot>,
+    ) -> Job {
         Job {
             schema_version: self.schema_version,
             id: self.id,
@@ -111,6 +150,10 @@ impl JobFile {
                 date: self.letter.date,
                 show_re_line: self.letter.show_re_line,
                 style: self.letter.style,
+            },
+            additional: AdditionalMaterials {
+                heading: self.additional.heading,
+                body: additional_body,
             },
             snapshots,
         }
@@ -298,6 +341,9 @@ impl WorkspaceStore {
         write_toml_atomic(&dir.join(JOB_FILE), &JobFile::from_job(job))?;
         write_atomic(&dir.join(JD_FILE), job.jd.as_bytes())?;
         write_atomic(&dir.join(LETTER_FILE), job.letter.body.as_bytes())?;
+        if !job.additional.body.is_empty() || dir.join(ADDITIONAL_FILE).exists() {
+            write_atomic(&dir.join(ADDITIONAL_FILE), job.additional.body.as_bytes())?;
+        }
         let legacy_letter = dir.join(LEGACY_LETTER_FILE);
         if legacy_letter.exists() {
             let _ = fs::remove_file(&legacy_letter);
@@ -362,6 +408,7 @@ impl WorkspaceStore {
             JD_FILE,
             LETTER_FILE,
             LEGACY_LETTER_FILE,
+            ADDITIONAL_FILE,
             SNAPSHOTS_DIR,
             ATTACHMENTS_DIR,
         ];
@@ -479,8 +526,9 @@ impl WorkspaceStore {
         } else {
             read_optional_string(&dir.join(LEGACY_LETTER_FILE))?
         };
+        let additional_body = read_optional_string(&dir.join(ADDITIONAL_FILE))?;
         let snapshots = load_snapshots(&dir.join(SNAPSHOTS_DIR))?;
-        Ok(job_file.into_job(handle, jd, letter_body, snapshots))
+        Ok(job_file.into_job(handle, jd, letter_body, additional_body, snapshots))
     }
 }
 

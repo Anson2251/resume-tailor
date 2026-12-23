@@ -3,6 +3,7 @@ use crate::panels::dialogs::{
     open_apply_to_master_dialog, open_confirm_delete_dialog, open_new_custom_section_dialog,
     open_rename_custom_section_dialog, open_use_master_dialog,
 };
+use crate::panels::PreviewTarget;
 use crate::state::{McpFocusTarget, SharedAppState};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
@@ -93,6 +94,7 @@ pub struct DocumentEditorPanel {
     pending_scroll_exact: bool,
     pending_reveal_defer: bool,
     pending_focus_input_key: Option<String>,
+    on_open_preview: Option<Box<dyn Fn(PreviewTarget, &mut Window, &mut App) + 'static>>,
     _subs: Vec<Subscription>,
 }
 
@@ -145,10 +147,19 @@ impl DocumentEditorPanel {
             pending_scroll_exact: false,
             pending_reveal_defer: false,
             pending_focus_input_key: None,
+            on_open_preview: None,
             _subs: Vec::new(),
         };
         this.ensure_inputs_synced(window, cx);
         this
+    }
+
+    pub fn with_on_open_preview(
+        mut self,
+        cb: impl Fn(PreviewTarget, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_open_preview = Some(Box::new(cb));
+        self
     }
 
     fn compute_sticky_section(&self) -> Option<usize> {
@@ -791,63 +802,17 @@ impl Render for DocumentEditorPanel {
                             })),
                     )
                     .child(
-                        Button::new("btn-export-pdf")
+                        Button::new("btn-open-resume-pdf")
                             .ghost()
                             .small()
-                            .tooltip("Export PDF")
+                            .tooltip("Resume PDF")
                             .child(fluent_icon(
-                                FluentIcon::ArrowDownload,
+                                FluentIcon::DocumentPdf,
                                 theme.secondary_foreground,
                             ))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Scope::Job { pulse, handle } = &scope_for_exp {
-                                    let exported = {
-                                        let guard = this.state.lock().unwrap();
-                                        guard
-                                            .workspace
-                                            .jobs
-                                            .get(&(pulse.clone(), handle.clone()))
-                                            .map(|job| {
-                                                let eff = resolve_resume(
-                                                    &guard.workspace.master,
-                                                    guard.workspace.pulses.get(pulse),
-                                                    Some(job),
-                                                );
-                                                match guard.engine.compile_resume(&eff, None) {
-                                                    Ok(pdf) => {
-                                                        let out_path = guard
-                                                            .store
-                                                            .job_dir(pulse, handle)
-                                                            .join("resume.pdf");
-                                                        match resume_tailor_store::atomic::write_atomic(
-                                                            &out_path,
-                                                            &pdf.bytes,
-                                                        ) {
-                                                            Ok(()) => Ok((out_path, pdf.page_count)),
-                                                            Err(e) => Err(e.to_string()),
-                                                        }
-                                                    }
-                                                    Err(e) => Err(e.to_string()),
-                                                }
-                                            })
-                                    };
-                                    match exported {
-                                        Some(Ok((out_path, page_count))) => {
-                                            this.status_msg = Some(format!(
-                                                "Exported {} ({} page(s))",
-                                                out_path.display(),
-                                                page_count
-                                            ));
-                                            crate::panels::dialogs::handle_pdf_exported(
-                                                out_path, page_count, window, cx,
-                                            );
-                                        }
-                                        Some(Err(e)) => {
-                                            this.status_msg = Some(format!("Export failed: {e}"));
-                                        }
-                                        None => {}
-                                    }
-                                    cx.notify();
+                                if let Some(cb) = &this.on_open_preview {
+                                    cb(PreviewTarget::Resume(scope_for_exp.clone()), window, cx);
                                 }
                             })),
                     )

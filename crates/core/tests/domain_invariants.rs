@@ -557,3 +557,82 @@ fn set_contact_patches_master_fields_and_caps_custom_fields() {
     assert_eq!(ws.master.contact.email, "jane@example.com");
     assert_eq!(ws.master.contact.custom_fields.len(), 2);
 }
+
+#[test]
+fn additional_materials_inherits_accent_and_updates_heading_and_body() {
+    let mut ws = sample_workspace();
+    ws.master.layout.accent = "#12767d".into();
+
+    let job = ws.jobs.get(&("Cycle 2".into(), "493075".into())).unwrap();
+    let eff_master = resolve_additional(&ws.master, ws.pulses.get("Cycle 2"), job, Utc::now());
+    assert_eq!(eff_master.heading, DEFAULT_ADDITIONAL_HEADING);
+    assert_eq!(eff_master.style.accent.value, "#12767d");
+    assert_eq!(eff_master.style.accent.source, ValueSource::Master);
+
+    // Job accent override flows through to additional materials.
+    apply(
+        &mut ws,
+        Action::SetLayoutStyle {
+            scope: Scope::Job {
+                pulse: "Cycle 2".into(),
+                handle: "493075".into(),
+            },
+            patch: LayoutPatch {
+                accent: Some("#8f1d2c".into()),
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+    apply(
+        &mut ws,
+        Action::SetAdditional {
+            pulse: "Cycle 2".into(),
+            handle: "493075".into(),
+            heading: Some("Selected Portfolio".into()),
+            body: Some("= Project Alpha\nBuilt a compiler.".into()),
+        },
+    )
+    .unwrap();
+
+    let job = ws.jobs.get(&("Cycle 2".into(), "493075".into())).unwrap();
+    let eff_job = resolve_additional(&ws.master, ws.pulses.get("Cycle 2"), job, Utc::now());
+    assert_eq!(eff_job.heading, "Selected Portfolio");
+    assert_eq!(eff_job.body, "= Project Alpha\nBuilt a compiler.");
+    assert_eq!(eff_job.style.accent.value, "#8f1d2c");
+    assert_eq!(eff_job.style.accent.source, ValueSource::Job);
+
+    // Font follows the cover letter's resolved font, not the resume's font.
+    apply(
+        &mut ws,
+        Action::SetLayoutStyle {
+            scope: Scope::Job {
+                pulse: "Cycle 2".into(),
+                handle: "493075".into(),
+            },
+            patch: LayoutPatch {
+                font: Some(Some("mono".into())),
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+    apply(
+        &mut ws,
+        Action::SetLetterStyle {
+            scope: Scope::Job {
+                pulse: "Cycle 2".into(),
+                handle: "493075".into(),
+            },
+            patch: LetterStylePatch {
+                font: Some(Some("sans".into())),
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+    let job = ws.jobs.get(&("Cycle 2".into(), "493075".into())).unwrap();
+    let eff_font = resolve_additional(&ws.master, ws.pulses.get("Cycle 2"), job, Utc::now());
+    assert_eq!(eff_font.style.font.value.as_deref(), Some("sans"));
+    assert_eq!(eff_font.style.font.source, ValueSource::Job);
+}

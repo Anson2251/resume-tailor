@@ -21,6 +21,7 @@ pub enum ExplorerAction {
     OpenEditor(Scope),
     OpenPreview(PreviewTarget),
     OpenLetter { pulse: String, handle: String },
+    OpenAdditional { pulse: String, handle: String },
     OpenJd { pulse: String, handle: String },
     OpenHistory { pulse: String, handle: String },
 }
@@ -341,11 +342,10 @@ impl Render for ExplorerPanel {
                     pulse: jp.clone(),
                     handle: handle.clone(),
                 };
-                let scope_prev = scope_ed.clone();
                 let l_pulse = jp.clone();
                 let l_handle = handle.clone();
-                let lp_pulse = jp.clone();
-                let lp_handle = handle.clone();
+                let add_pulse = jp.clone();
+                let add_handle = handle.clone();
                 let jd_pulse = jp.clone();
                 let jd_handle = handle.clone();
                 let h_pulse = jp.clone();
@@ -529,27 +529,6 @@ impl Render for ExplorerPanel {
                                 .gap_0p5()
                                 .child(
                                     Button::new(ElementId::Name(
-                                        format!("job-prev-{p_idx}-{j_idx}").into(),
-                                    ))
-                                    .ghost()
-                                    .xsmall()
-                                    .tooltip("Resume PDF")
-                                    .child(fluent_icon(
-                                        FluentIcon::DocumentPdf,
-                                        theme.secondary_foreground,
-                                    ))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        (this.on_action)(
-                                            ExplorerAction::OpenPreview(PreviewTarget::Resume(
-                                                scope_prev.clone(),
-                                            )),
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                                )
-                                .child(
-                                    Button::new(ElementId::Name(
                                         format!("job-let-{p_idx}-{j_idx}").into(),
                                     ))
                                     .ghost()
@@ -572,21 +551,21 @@ impl Render for ExplorerPanel {
                                 )
                                 .child(
                                     Button::new(ElementId::Name(
-                                        format!("job-clpdf-{p_idx}-{j_idx}").into(),
+                                        format!("job-add-{p_idx}-{j_idx}").into(),
                                     ))
                                     .ghost()
                                     .xsmall()
-                                    .tooltip("Cover Letter PDF")
+                                    .tooltip("Additional Materials")
                                     .child(fluent_icon(
-                                        FluentIcon::MailRead,
+                                        FluentIcon::Document,
                                         theme.secondary_foreground,
                                     ))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         (this.on_action)(
-                                            ExplorerAction::OpenPreview(PreviewTarget::Letter {
-                                                pulse: lp_pulse.clone(),
-                                                handle: lp_handle.clone(),
-                                            }),
+                                            ExplorerAction::OpenAdditional {
+                                                pulse: add_pulse.clone(),
+                                                handle: add_handle.clone(),
+                                            },
                                             window,
                                             cx,
                                         );

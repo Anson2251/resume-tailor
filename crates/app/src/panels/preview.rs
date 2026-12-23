@@ -17,8 +17,9 @@ use gpui_kit::component::{ActiveTheme, Disableable, IndexPath, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use resume_tailor_core::{
-    resolve_letter, resolve_resume, Action, BuiltinSection, Columns, Flow, LayoutPatch,
-    LetterStylePatch, MovePosition, PaperSize, Scope, SectionId, SectionPatch, TemplateProvenance,
+    resolve_additional, resolve_letter, resolve_resume, Action, BuiltinSection, Columns, Flow,
+    LayoutPatch, LetterStylePatch, MovePosition, PaperSize, Scope, SectionId, SectionPatch,
+    TemplateProvenance,
 };
 use resume_tailor_render::list_builtin_templates;
 use resume_tailor_store::TemplateKind;
@@ -59,6 +60,10 @@ impl Render for PopoverDragGhost {
 pub enum PreviewTarget {
     Resume(Scope),
     Letter {
+        pulse: String,
+        handle: String,
+    },
+    Additional {
         pulse: String,
         handle: String,
     },
@@ -211,6 +216,9 @@ impl PdfPreviewPanel {
                 format!("Preview: {pulse}/{handle}")
             }
             PreviewTarget::Letter { pulse, handle } => format!("Letter PDF: {pulse}/{handle}"),
+            PreviewTarget::Additional { pulse, handle } => {
+                format!("Additional PDF: {pulse}/{handle}")
+            }
             PreviewTarget::Snapshot {
                 handle, is_letter, ..
             } => {
@@ -670,7 +678,158 @@ fn compute_style_snapshot(state: &SharedAppState, target: &PreviewTarget) -> Opt
                 sections: Vec::new(),
             })
         }
-        PreviewTarget::Snapshot { .. } | PreviewTarget::PdfFile(_) => None,
+        PreviewTarget::Additional { .. }
+        | PreviewTarget::Snapshot { .. }
+        | PreviewTarget::PdfFile(_) => None,
+    }
+}
+
+fn compile_target_pdf(
+    state: SharedAppState,
+    target: PreviewTarget,
+) -> Result<(Vec<u8>, usize), String> {
+    let guard = state.lock().unwrap();
+    match &target {
+        PreviewTarget::Resume(scope) => {
+            let eff = match scope {
+                Scope::Master => resolve_resume(&guard.workspace.master, None, None),
+                Scope::Pulse { pulse } => resolve_resume(
+                    &guard.workspace.master,
+                    guard.workspace.pulses.get(pulse),
+                    None,
+                ),
+                Scope::Job { pulse, handle } => resolve_resume(
+                    &guard.workspace.master,
+                    guard.workspace.pulses.get(pulse),
+                    guard.workspace.jobs.get(&(pulse.clone(), handle.clone())),
+                ),
+            };
+            guard
+                .engine
+                .compile_resume(&eff, None)
+                .map(|p| (p.bytes, p.page_count))
+                .map_err(|e| e.to_string())
+        }
+        PreviewTarget::Letter { pulse, handle } => {
+            let Some(job) = guard.workspace.jobs.get(&(pulse.clone(), handle.clone())) else {
+                return Err("Job not found".into());
+            };
+            let eff = resolve_letter(
+                &guard.workspace.master,
+                guard.workspace.pulses.get(pulse),
+                job,
+                Utc::now(),
+            );
+            guard
+                .engine
+                .compile_letter(&eff, None)
+                .map(|p| (p.bytes, p.page_count))
+                .map_err(|e| e.to_string())
+        }
+        PreviewTarget::Additional { pulse, handle } => {
+            let Some(job) = guard.workspace.jobs.get(&(pulse.clone(), handle.clone())) else {
+                return Err("Job not found".into());
+            };
+            let eff = resolve_additional(
+                &guard.workspace.master,
+                guard.workspace.pulses.get(pulse),
+                job,
+                Utc::now(),
+            );
+            guard
+                .engine
+                .compile_additional(&eff, None)
+                .map(|p| (p.bytes, p.page_count))
+                .map_err(|e| e.to_string())
+        }
+        PreviewTarget::Snapshot {
+            pulse,
+            handle,
+            snapshot_id,
+            is_letter,
+        } => {
+            let Some(snap) = guard
+                .workspace
+                .jobs
+                .get(&(pulse.clone(), handle.clone()))
+                .and_then(|j| j.snapshots.iter().find(|s| &s.id == snapshot_id))
+            else {
+                return Err("Snapshot not found".into());
+            };
+            if *is_letter {
+                let ov = match &snap.letter_template {
+                    TemplateProvenance::Custom { source, .. } => {
+                        Some((source.as_str(), snap.letter_template.clone()))
+                    }
+                    TemplateProvenance::Builtin { .. } => None,
+                };
+                guard
+                    .engine
+                    .compile_letter(&snap.letter, ov)
+                    .map(|p| (p.bytes, p.page_count))
+                    .map_err(|e| e.to_string())
+            } else {
+                let ov = match &snap.resume_template {
+                    TemplateProvenance::Custom { source, .. } => {
+                        Some((source.as_str(), snap.resume_template.clone()))
+                    }
+                    TemplateProvenance::Builtin { .. } => None,
+                };
+                guard
+                    .engine
+                    .compile_resume(&snap.resume, ov)
+                    .map(|p| (p.bytes, p.page_count))
+                    .map_err(|e| e.to_string())
+            }
+        }
+        PreviewTarget::PdfFile(path) => {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            Ok((bytes, 0))
+        }
+    }
+}
+
+fn default_save_target(state: &SharedAppState, target: &PreviewTarget) -> (PathBuf, String) {
+    let guard = state.lock().unwrap();
+    match target {
+        PreviewTarget::Resume(Scope::Master) => {
+            (guard.store.root().to_path_buf(), "master-resume.pdf".into())
+        }
+        PreviewTarget::Resume(Scope::Pulse { pulse }) => {
+            (guard.store.pulse_dir(pulse), format!("{pulse}-resume.pdf"))
+        }
+        PreviewTarget::Resume(Scope::Job { pulse, handle }) => {
+            (guard.store.job_dir(pulse, handle), "resume.pdf".into())
+        }
+        PreviewTarget::Letter { pulse, handle } => {
+            (guard.store.job_dir(pulse, handle), "cover-letter.pdf".into())
+        }
+        PreviewTarget::Additional { pulse, handle } => (
+            guard.store.job_dir(pulse, handle),
+            "additional-materials.pdf".into(),
+        ),
+        PreviewTarget::Snapshot {
+            pulse,
+            handle,
+            is_letter,
+            ..
+        } => (
+            guard.store.job_dir(pulse, handle),
+            if *is_letter {
+                "cover-letter.pdf".into()
+            } else {
+                "resume.pdf".into()
+            },
+        ),
+        PreviewTarget::PdfFile(path) => (
+            path.parent()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| guard.store.root().to_path_buf()),
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("document.pdf")
+                .to_string(),
+        ),
     }
 }
 
@@ -687,6 +846,10 @@ fn render_typst_target(
         ),
         Letter(
             resume_tailor_core::EffectiveLetter,
+            Option<(String, TemplateProvenance)>,
+        ),
+        Additional(
+            resume_tailor_core::EffectiveAdditional,
             Option<(String, TemplateProvenance)>,
         ),
     }
@@ -729,6 +892,22 @@ fn render_typst_target(
                     Utc::now(),
                 );
                 CompileInput::Letter(eff, None)
+            }
+            PreviewTarget::Additional { pulse, handle } => {
+                let Some(job) = guard
+                    .workspace
+                    .jobs
+                    .get(&(pulse.clone(), handle.clone()))
+                else {
+                    return Err("Job not found".into());
+                };
+                let eff = resolve_additional(
+                    &guard.workspace.master,
+                    guard.workspace.pulses.get(pulse),
+                    job,
+                    Utc::now(),
+                );
+                CompileInput::Additional(eff, None)
             }
             PreviewTarget::Snapshot {
                 pulse,
@@ -776,6 +955,10 @@ fn render_typst_target(
         CompileInput::Letter(eff, ov) => {
             let ov_ref = ov.as_ref().map(|(s, p)| (s.as_str(), p.clone()));
             engine.render_letter_preview(&eff, ov_ref, pixel_per_pt)
+        }
+        CompileInput::Additional(eff, ov) => {
+            let ov_ref = ov.as_ref().map(|(s, p)| (s.as_str(), p.clone()));
+            engine.render_additional_preview(&eff, ov_ref, pixel_per_pt)
         }
     }
     .map_err(|e| e.to_string())?;
@@ -1880,6 +2063,54 @@ impl Render for PdfPreviewPanel {
                     .child(fluent_icon(FluentIcon::Add, theme.secondary_foreground))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.set_viewer_zoom(this.zoom + 0.1, cx);
+                    })),
+            )
+            .child(
+                Button::new("save-as-pdf-btn")
+                    .ghost()
+                    .xsmall()
+                    .tooltip("Save as...")
+                    .child(fluent_icon(
+                        FluentIcon::ArrowDownload,
+                        theme.secondary_foreground,
+                    ))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let (default_dir, suggested) =
+                            default_save_target(&this.state, &this.target);
+                        let rx = cx.prompt_for_new_path(&default_dir, Some(&suggested));
+                        let state = this.state.clone();
+                        let target = this.target.clone();
+                        let window_handle = window.window_handle();
+                        cx.spawn(async move |_, cx| {
+                            let Ok(Ok(Some(dest_path))) = rx.await else {
+                                return;
+                            };
+                            let compile_res = cx
+                                .background_executor()
+                                .spawn(async move { compile_target_pdf(state, target) })
+                                .await;
+                            let Ok((bytes, page_count)) = compile_res else {
+                                return;
+                            };
+                            let path_clone = dest_path.clone();
+                            let write_res = cx
+                                .background_executor()
+                                .spawn(async move {
+                                    resume_tailor_store::atomic::write_atomic(&path_clone, &bytes)
+                                })
+                                .await;
+                            if write_res.is_ok() {
+                                let _ = window_handle.update(cx, |_, window, cx| {
+                                    crate::panels::dialogs::handle_pdf_exported(
+                                        dest_path,
+                                        page_count,
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            }
+                        })
+                        .detach();
                     })),
             )
             .child(

@@ -331,6 +331,32 @@ pub fn tool_definitions() -> Vec<Value> {
             }),
         ),
         tool_def(
+            "get_additional",
+            "Read a job's additional materials document (heading and raw Typst body stored in additional.typ).",
+            json!({
+                "type": "object",
+                "required": ["pulse", "handle"],
+                "properties": {
+                    "pulse": { "type": "string" },
+                    "handle": { "type": "string" }
+                }
+            }),
+        ),
+        tool_def(
+            "set_additional",
+            "Update a job's additional materials document heading and/or raw Typst body (stored in additional.typ). Inherits the job's effective resume accent color, density, and paper size, and the cover letter's font.",
+            json!({
+                "type": "object",
+                "required": ["pulse", "handle"],
+                "properties": {
+                    "pulse": { "type": "string" },
+                    "handle": { "type": "string" },
+                    "heading": { "type": "string", "description": "Customizable document heading (e.g. 'Additional Materials', 'Portfolio')." },
+                    "body": { "type": "string", "description": "Raw Typst markup body." }
+                }
+            }),
+        ),
+        tool_def(
             "finalise_job",
             "Take an immutable snapshot of a job's resolved resume, letter, and template provenance (embedding custom template source) in its History panel.",
             json!({
@@ -389,24 +415,24 @@ pub fn tool_definitions() -> Vec<Value> {
         ),
         tool_def(
             "export_pdf",
-            "Compile and write a job's resume or cover letter PDF to its job folder, returning path, page_count, and any field diagnostics.",
+            "Compile and write a job's resume, cover letter, or additional materials PDF to its job folder, returning path, page_count, and any field diagnostics.",
             json!({
                 "type": "object",
                 "required": ["pulse", "handle", "kind"],
                 "properties": {
                     "pulse": { "type": "string" },
                     "handle": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["resume", "letter"] }
+                    "kind": { "type": "string", "enum": ["resume", "letter", "additional"] }
                 }
             }),
         ),
         tool_def(
             "render_preview",
-            "Render a resume or cover letter to PNG page images so you can visually inspect layout, spacing, typography, line wraps, and page breaks. Pass `scope: {kind:'master'}` for master resume, or `scope: {kind:'job', pulse, handle}` (or top-level `pulse` + `handle`) for a job's resume or cover letter. Returns page metadata plus PNG image blocks.",
+            "Render a resume, cover letter, or additional materials document to PNG page images so you can visually inspect layout, spacing, typography, line wraps, and page breaks. Pass `scope: {kind:'master'}` for master resume, or `scope: {kind:'job', pulse, handle}` (or top-level `pulse` + `handle`) for a job's resume, cover letter, or additional materials. Returns page metadata plus PNG image blocks.",
             json!({
                 "type": "object",
                 "properties": {
-                    "kind": { "type": "string", "enum": ["resume", "letter"], "description": "Document kind to render (default: 'resume')." },
+                    "kind": { "type": "string", "enum": ["resume", "letter", "additional"], "description": "Document kind to render (default: 'resume')." },
                     "scope": scope_schema(),
                     "pulse": { "type": "string", "description": "Job pulse name (shorthand when omitting `scope`)." },
                     "handle": { "type": "string", "description": "Job handle (shorthand when omitting `scope`)." },
@@ -1113,6 +1139,42 @@ fn dispatch_tool_inner(
             Ok(json!({ "ok": true, "revision": job.revision }))
         }
 
+        "get_additional" => {
+            let (pulse, handle) = req_job_key(args)?;
+            let job = ws
+                .jobs
+                .get(&(pulse.clone(), handle.clone()))
+                .ok_or_else(|| format!("job not found: {pulse}/{handle}"))?;
+            let eff = resolve_additional(&ws.master, ws.pulses.get(&pulse), job, Utc::now());
+            Ok(json!({
+                "heading": job.additional.heading,
+                "body": job.additional.body,
+                "accent": eff.style.accent.value,
+                "accent_source": eff.style.accent.source,
+                "font": eff.style.font.value,
+                "font_source": eff.style.font.source,
+            }))
+        }
+
+        "set_additional" => {
+            let (pulse, handle) = req_job_key(args)?;
+            let heading = opt_str(args, "heading");
+            let body = opt_str(args, "body");
+            apply(
+                ws,
+                Action::SetAdditional {
+                    pulse: pulse.clone(),
+                    handle: handle.clone(),
+                    heading,
+                    body,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            let job = &ws.jobs[&(pulse.clone(), handle.clone())];
+            store.save_job(&pulse, job).map_err(|e| e.to_string())?;
+            Ok(json!({ "ok": true, "revision": job.revision }))
+        }
+
         "finalise_job" => {
             let (pulse, handle) = req_job_key(args)?;
             let label = opt_str(args, "label");
@@ -1227,13 +1289,17 @@ fn dispatch_tool_inner(
                     let eff = resolve_letter(&ws.master, ws.pulses.get(&pulse), job, Utc::now());
                     engine.compile_letter(&eff, None).map_err(|e| e.to_string())?
                 }
-                other => return Err(format!("invalid kind '{other}'; expected 'resume' or 'letter'")),
+                "additional" => {
+                    let eff = resolve_additional(&ws.master, ws.pulses.get(&pulse), job, Utc::now());
+                    engine.compile_additional(&eff, None).map_err(|e| e.to_string())?
+                }
+                other => return Err(format!("invalid kind '{other}'; expected 'resume', 'letter', or 'additional'")),
             };
 
-            let out_name = if kind == "resume" {
-                "resume.pdf"
-            } else {
-                "cover-letter.pdf"
+            let out_name = match kind.as_str() {
+                "resume" => "resume.pdf",
+                "letter" => "cover-letter.pdf",
+                _ => "additional-materials.pdf",
             };
             let out_path = store.job_dir(&pulse, &handle).join(out_name);
             resume_tailor_store::atomic::write_atomic(&out_path, &compiled.bytes)
@@ -1319,9 +1385,28 @@ fn dispatch_tool_inner(
                         .render_letter_preview(&eff, None, pixel_per_pt)
                         .map_err(|e| e.to_string())?
                 }
+                "additional" => {
+                    let (pulse, handle) = match &scope {
+                        Scope::Job { pulse, handle } => (pulse.clone(), handle.clone()),
+                        _ => {
+                            return Err(
+                                "additional materials preview requires a job scope ({kind:'job', pulse, handle})"
+                                    .into(),
+                            )
+                        }
+                    };
+                    let job = ws
+                        .jobs
+                        .get(&(pulse.clone(), handle.clone()))
+                        .ok_or_else(|| format!("job not found: {pulse}/{handle}"))?;
+                    let eff = resolve_additional(&ws.master, ws.pulses.get(&pulse), job, Utc::now());
+                    engine
+                        .render_additional_preview(&eff, None, pixel_per_pt)
+                        .map_err(|e| e.to_string())?
+                }
                 other => {
                     return Err(format!(
-                        "invalid kind '{other}'; expected 'resume' or 'letter'"
+                        "invalid kind '{other}'; expected 'resume', 'letter', or 'additional'"
                     ))
                 }
             };

@@ -88,9 +88,16 @@ pub struct EffectiveLetter {
     pub style: EffectiveLetterStyle,
 }
 
-// ---------------------------------------------------------------------------
-// Helpers for resolving order & visibility across master -> pulse -> job
-// ---------------------------------------------------------------------------
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EffectiveAdditional {
+    pub sender: Contact,
+    pub posting: Posting,
+    pub heading: String,
+    /// Raw Typst markup body.
+    pub body: String,
+    pub date_display: String,
+    pub style: EffectiveStyle,
+}
 
 /// Canonical list of all sections that exist in `master` (built-in + custom).
 pub fn master_section_order(master: &Master) -> Vec<SectionId> {
@@ -583,6 +590,38 @@ pub fn resolve_letter(
         body: job.letter.body.clone(),
         signoff,
         show_re_line,
+        style,
+    }
+}
+
+/// Pure layered resolver for a job's additional materials document.
+/// Inherits the job's effective resume accent color/density/paper and the cover letter's font.
+pub fn resolve_additional(
+    master: &Master,
+    pulse: Option<&Pulse>,
+    job: &Job,
+    now: DateTime<Utc>,
+) -> EffectiveAdditional {
+    let mut style = resolve_style(
+        &master.layout,
+        pulse.map(|p| &p.layout),
+        Some(&job.layout),
+    );
+    let letter_style = resolve_letter_style(
+        &master.letter_defaults,
+        pulse.map(|p| &p.letter_style),
+        Some(&job.letter.style),
+    );
+    style.font = letter_style.font;
+    let heading = job.additional.heading.trim().to_string();
+    let date_display = now.format("%B %-d, %Y").to_string();
+
+    EffectiveAdditional {
+        sender: master.contact.clone(),
+        posting: job.posting.clone(),
+        heading,
+        body: job.additional.body.clone(),
+        date_display,
         style,
     }
 }

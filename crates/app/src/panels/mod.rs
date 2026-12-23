@@ -1,3 +1,4 @@
+pub mod additional;
 pub mod cycles;
 pub mod dialogs;
 pub mod editor;
@@ -11,6 +12,7 @@ pub mod preview;
 pub mod search;
 pub mod templates;
 
+pub use additional::AdditionalMaterialsPanel;
 pub use cycles::CyclesPanel;
 pub use editor::DocumentEditorPanel;
 pub use explorer::{ExplorerAction, ExplorerPanel};

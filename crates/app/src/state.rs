@@ -26,6 +26,10 @@ pub enum McpFocusTarget {
         pulse: String,
         handle: String,
     },
+    JobAdditional {
+        pulse: String,
+        handle: String,
+    },
     JobJd {
         pulse: String,
         handle: String,
@@ -363,32 +367,42 @@ fn infer_mcp_focus(tool: &str, args: &Value) -> (Option<McpFocusTarget>, String)
             (Some(pulse), Some(handle)) => Some(McpFocusTarget::JobLetter { pulse, handle }),
             _ => None,
         },
+        "get_additional" | "set_additional" => match (str_arg("pulse"), str_arg("handle")) {
+            (Some(pulse), Some(handle)) => Some(McpFocusTarget::JobAdditional { pulse, handle }),
+            _ => None,
+        },
         "get_jd" | "set_jd" => match (str_arg("pulse"), str_arg("handle")) {
             (Some(pulse), Some(handle)) => Some(McpFocusTarget::JobJd { pulse, handle }),
             _ => None,
         },
         "export_pdf" => match (str_arg("pulse"), str_arg("handle")) {
-            (Some(pulse), Some(handle)) => {
-                if str_arg("kind").as_deref() == Some("letter") {
-                    Some(McpFocusTarget::JobLetter { pulse, handle })
-                } else {
-                    Some(McpFocusTarget::JobResume {
-                        pulse,
-                        handle,
-                        item_id: None,
-                        section_id: None,
-                        field: None,
-                    })
-                }
-            }
+            (Some(pulse), Some(handle)) => match str_arg("kind").as_deref() {
+                Some("letter") => Some(McpFocusTarget::JobLetter { pulse, handle }),
+                Some("additional") => Some(McpFocusTarget::JobAdditional { pulse, handle }),
+                _ => Some(McpFocusTarget::JobResume {
+                    pulse,
+                    handle,
+                    item_id: None,
+                    section_id: None,
+                    field: None,
+                }),
+            },
             _ => None,
         },
         "render_preview" => {
-            let is_letter = str_arg("kind").as_deref() == Some("letter");
+            let kind = str_arg("kind");
+            let is_letter = kind.as_deref() == Some("letter");
+            let is_additional = kind.as_deref() == Some("additional");
             if let Some(t) = scope_target(None, None, None) {
                 if is_letter {
                     if let McpFocusTarget::JobResume { pulse, handle, .. } = t {
                         Some(McpFocusTarget::JobLetter { pulse, handle })
+                    } else {
+                        Some(t)
+                    }
+                } else if is_additional {
+                    if let McpFocusTarget::JobResume { pulse, handle, .. } = t {
+                        Some(McpFocusTarget::JobAdditional { pulse, handle })
                     } else {
                         Some(t)
                     }
@@ -398,6 +412,8 @@ fn infer_mcp_focus(tool: &str, args: &Value) -> (Option<McpFocusTarget>, String)
             } else if let (Some(pulse), Some(handle)) = (str_arg("pulse"), str_arg("handle")) {
                 if is_letter {
                     Some(McpFocusTarget::JobLetter { pulse, handle })
+                } else if is_additional {
+                    Some(McpFocusTarget::JobAdditional { pulse, handle })
                 } else {
                     Some(McpFocusTarget::JobResume {
                         pulse,
@@ -426,6 +442,7 @@ fn infer_mcp_focus(tool: &str, args: &Value) -> (Option<McpFocusTarget>, String)
         Some(McpFocusTarget::Master { .. }) => "Master Resume".to_string(),
         Some(McpFocusTarget::JobResume { pulse, handle, .. }) => format!("{pulse} / {handle}"),
         Some(McpFocusTarget::JobLetter { handle, .. }) => format!("Letter · {handle}"),
+        Some(McpFocusTarget::JobAdditional { handle, .. }) => format!("Additional · {handle}"),
         Some(McpFocusTarget::JobJd { handle, .. }) => format!("JD · {handle}"),
         Some(McpFocusTarget::Notes) => "Notes".to_string(),
         Some(McpFocusTarget::Templates) => "Templates".to_string(),

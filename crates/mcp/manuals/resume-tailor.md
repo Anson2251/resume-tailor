@@ -27,7 +27,7 @@ Mechanics live here; for the writing and coaching craft, read the manual that ow
 3. **Job**, addressed by `{pulse, handle}`, holds per-application tailoring only:
    - Posting metadata (`company`, `role`, `board`, `posting_id`, `url`, `recipient`, `jd_source`) and `jd.md`.
    - Tailored `title`, `summary`, and optional `credential_line` override.
-   - Per-item field overrides (copy-on-write), sparse `layout` overrides (order, visibility, section settings, visual style), cover `letter` body/signoff/`show_re_line`, and immutable History `snapshots`.
+   - Per-item field overrides (copy-on-write), sparse `layout` overrides (order, visibility, section settings, visual style), cover `letter` body/signoff/`show_re_line`, `additional` materials (customizable heading + raw Typst body in `additional.typ`), and immutable History `snapshots`.
 
 ## Copy-on-write overrides & inheritance
 
@@ -45,13 +45,15 @@ Mechanics live here; for the writing and coaching craft, read the manual that ow
 - `set_section_settings` configures a section's `direction` (`"col"` 1-column stack or `"row"` 2-column grid), `visible`, or custom heading `title` / `reset_title` at `master`, `pulse`, or `job` scope.
 - `set_layout_style` configures page-level `columns` (`"1"` or `"2"`), `template` (`compact`, `classic`, `modern`, `minimal`, or a custom template from `list_templates`), `accent` hex color, `font` (`sans`, `serif`, `mono`, or a font family), `reset_font`, `density` (`0.55`–`1.5`), and `paper` (`letter` or `a4`) at `master`, `pulse`, or `job` scope.
 
-## Rich fields: Markdown -> Typst
+## Rich fields: Markdown -> Typst (and raw Typst for Additional Materials)
 
 Rich-text fields (`summary`, `bullets`, `details`, `items`, custom `body`, and cover letter `body`) use standard **Markdown**, parsed to an AST and rendered safely to Typst:
 
 - `**bold**`, `*italic*` / `_italic_`, `~~strikethrough~~`, `[label](https://example.com)`, `` `inline code` ``, and `- bullet` lists (including nested lists).
 - Characters that are special in Typst (`~`, `$100k`, `C#`, `@handle`, `Vec<T>`) are escaped automatically. Single `~` (e.g. `~82%`) renders literally.
 - Call `validate_field(text)` to dry-run render any rich field and inspect diagnostics before writing.
+
+**Additional Materials (`additional.typ`)** is an exception: its body is **raw Typst markup** compiled directly inside the plain template shell (so `= Headings`, `#table(...)`, `#grid(...)`, `#link(...)`, etc. work natively). It inherits its **accent color**, density, and paper size from the job's effective resume style, and its **font** from the job's effective cover letter style.
 
 ## MCP tool summary
 
@@ -61,8 +63,9 @@ Rich-text fields (`summary`, `bullets`, `details`, `items`, custom `body`, and c
 - **Resume content:** `set_resume_header`, `set_item_field`, `reset_item_field`, `promote_override_to_master`, `add_item`.
 - **Order, visibility & layout:** `move_item`, `move_section`, `set_item_order`, `reset_item_order`, `show_items`, `hide_items`, `set_section_settings`, `set_layout_style`.
 - **Cover letter:** `set_letter` (updates Markdown `body` and optional `signoff` / `show_re_line`). Sender contact renders live from Master; recipient, posting metadata, and optional `credential_line` live on the job.
+- **Additional materials (`additional.typ`):** `get_additional` (reads `heading`, raw Typst `body`, and inherited `accent`/`font` with sources) and `set_additional` (updates customizable `heading` and/or raw Typst `body` for portfolios or extra JD requirements).
 - **Notes (`notes/*.md`):** `list_notes`, `set_note` — shared workspace notebook for project background, metrics, and interview stories; never exported to PDF. Check notes before asking the user to repeat background.
-- **Verification, export & history:** `validate_field`, `render_preview` (returns PNG page images to visually inspect layout, wraps, and page breaks), `export_pdf` (compiles and writes the resume or letter PDF to the job folder, returning `path`, `page_count`, and diagnostics), `finalise_job` (saves an immutable snapshot of resolved resume, letter, and template provenance), `list_snapshots`.
+- **Verification, export & history:** `validate_field`, `render_preview` (returns PNG page images to visually inspect layout, wraps, and page breaks), `export_pdf` (compiles and writes the resume, cover letter, or additional materials PDF to the job folder, returning `path`, `page_count`, and diagnostics), `finalise_job` (saves an immutable snapshot of resolved resume, letter, and template provenance), `list_snapshots`.
 - **GUI-only actions:** Deleting items or custom sections, importing a JD from PDF in the UI, and managing custom template files are done in the desktop app UI. Tell the user which panel to use rather than claiming you performed a UI click.
 
 ## Job description (JD)
@@ -72,8 +75,8 @@ Rich-text fields (`summary`, `bullets`, `details`, `items`, custom `body`, and c
 
 ## Preview, export & snapshots
 
-- Use `render_preview` (for `master` or a `{pulse, handle}` job, `kind: "resume"` or `"letter"`) to inspect visual balance, line wraps, and page count before finishing.
-- Use `export_pdf(pulse, handle, kind)` to produce the final PDF and check `page_count` and any field diagnostics.
+- Use `render_preview` (for `master` or a `{pulse, handle}` job, `kind: "resume"`, `"letter"`, or `"additional"`) to inspect visual balance, line wraps, and page count before finishing.
+- Use `export_pdf(pulse, handle, kind)` (`"resume"`, `"letter"`, or `"additional"`) to produce the final PDF and check `page_count` and any field diagnostics.
 - Use `finalise_job(pulse, handle, label?)` once the user is ready to lock a milestone snapshot into the job's History panel.
 
 ## Answering "why did X happen?"

@@ -8,9 +8,9 @@ use crate::panels::dialogs::{
     open_new_cycle_dialog, open_new_job_dialog,
 };
 use crate::panels::{
-    open_search_dialog, CoverLetterPanel, CyclesPanel, DocumentEditorPanel, ExplorerAction,
-    ExplorerPanel, HistoryPanel, JdPanel, NotesPanel, OutlineJump, OutlinePanel, PdfPreviewPanel,
-    PreviewTarget, SearchDialogBody, TemplatesPanel,
+    open_search_dialog, AdditionalMaterialsPanel, CoverLetterPanel, CyclesPanel,
+    DocumentEditorPanel, ExplorerAction, ExplorerPanel, HistoryPanel, JdPanel, NotesPanel,
+    OutlineJump, OutlinePanel, PdfPreviewPanel, PreviewTarget, SearchDialogBody, TemplatesPanel,
 };
 use crate::state::{McpFocusTarget, SharedAppState};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -43,6 +43,7 @@ enum TabKey {
     Editor(Scope),
     Preview(PreviewTarget),
     Letter { pulse: String, handle: String },
+    Additional { pulse: String, handle: String },
     Jd { pulse: String, handle: String },
     History { pulse: String, handle: String },
 }
@@ -164,8 +165,20 @@ impl WorkbenchView {
 
         let mut focus_subs: Vec<Subscription> = Vec::new();
         let mut open_tabs = HashMap::new();
-        let master_ed =
-            cx.new(|cx| DocumentEditorPanel::new(state.clone(), Scope::Master, window, cx));
+        let weak_self_master_prev = cx.entity().downgrade();
+        let master_ed = cx.new(|cx| {
+            DocumentEditorPanel::new(state.clone(), Scope::Master, window, cx).with_on_open_preview(
+                move |target, window, cx| {
+                    let _ = weak_self_master_prev.update(cx, |this, cx| {
+                        this.handle_explorer_action(
+                            ExplorerAction::OpenPreview(target),
+                            window,
+                            cx,
+                        );
+                    });
+                },
+            )
+        });
         focus_subs.push(cx.on_focus_in(
             &Focusable::focus_handle(&master_ed, cx),
             window,
@@ -183,8 +196,18 @@ impl WorkbenchView {
 
         let mut left_tabs = DockLayout::tabs().panel_view(Arc::new(PanelHandle::new(master_ed)), cx);
         if initial_job_scope != Scope::Master {
+            let weak_self_job_prev = cx.entity().downgrade();
             let job_ed = cx.new(|cx| {
                 DocumentEditorPanel::new(state.clone(), initial_job_scope.clone(), window, cx)
+                    .with_on_open_preview(move |target, window, cx| {
+                        let _ = weak_self_job_prev.update(cx, |this, cx| {
+                            this.handle_explorer_action(
+                                ExplorerAction::OpenPreview(target),
+                                window,
+                                cx,
+                            );
+                        });
+                    })
             });
             let scope_for_focus = initial_job_scope.clone();
             focus_subs.push(cx.on_focus_in(
@@ -568,6 +591,7 @@ impl WorkbenchView {
                                 resume_tailor_store::TemplateKind::Letter => {
                                     l_tpls.insert(t.id);
                                 }
+                                resume_tailor_store::TemplateKind::Additional => {}
                             }
                         }
                     }
@@ -708,8 +732,21 @@ impl WorkbenchView {
                 let mut created_weak: Option<WeakEntity<DocumentEditorPanel>> = None;
                 let mut created_focus: Option<FocusHandle> = None;
                 let scope_for_map = scope.clone();
+                let weak_self_ed_prev = cx.entity().downgrade();
                 self.open_or_focus_tab(TabKey::Editor(scope.clone()), window, cx, |window, cx| {
-                    let panel = cx.new(|cx| DocumentEditorPanel::new(st, scope, window, cx));
+                    let panel = cx.new(|cx| {
+                        DocumentEditorPanel::new(st, scope, window, cx).with_on_open_preview(
+                            move |target, window, cx| {
+                                let _ = weak_self_ed_prev.update(cx, |this, cx| {
+                                    this.handle_explorer_action(
+                                        ExplorerAction::OpenPreview(target),
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            },
+                        )
+                    });
                     created_weak = Some(panel.downgrade());
                     created_focus = Some(Focusable::focus_handle(&panel, cx));
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
@@ -766,8 +803,46 @@ impl WorkbenchView {
                     pulse: pulse.clone(),
                     handle: job_handle.clone(),
                 };
+                let weak_self_let_prev = cx.entity().downgrade();
                 self.open_or_focus_tab(key, window, cx, |window, cx| {
-                    let panel = cx.new(|cx| CoverLetterPanel::new(st, pulse, job_handle, window, cx));
+                    let panel = cx.new(|cx| {
+                        CoverLetterPanel::new(st, pulse, job_handle, window, cx)
+                            .with_on_open_preview(move |target, window, cx| {
+                                let _ = weak_self_let_prev.update(cx, |this, cx| {
+                                    this.handle_explorer_action(
+                                        ExplorerAction::OpenPreview(target),
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            })
+                    });
+                    (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
+                });
+            }
+            ExplorerAction::OpenAdditional {
+                pulse,
+                handle: job_handle,
+            } => {
+                self.select_pulse(pulse.clone(), cx);
+                let key = TabKey::Additional {
+                    pulse: pulse.clone(),
+                    handle: job_handle.clone(),
+                };
+                let weak_self_add_prev = cx.entity().downgrade();
+                self.open_or_focus_tab(key, window, cx, |window, cx| {
+                    let panel = cx.new(|cx| {
+                        AdditionalMaterialsPanel::new(st, pulse, job_handle, window, cx)
+                            .with_on_open_preview(move |target, window, cx| {
+                                let _ = weak_self_add_prev.update(cx, |this, cx| {
+                                    this.handle_explorer_action(
+                                        ExplorerAction::OpenPreview(target),
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            })
+                    });
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
                 });
             }
@@ -905,6 +980,13 @@ impl WorkbenchView {
             McpFocusTarget::JobLetter { pulse, handle } => {
                 self.handle_explorer_action(
                     ExplorerAction::OpenLetter { pulse, handle },
+                    window,
+                    cx,
+                );
+            }
+            McpFocusTarget::JobAdditional { pulse, handle } => {
+                self.handle_explorer_action(
+                    ExplorerAction::OpenAdditional { pulse, handle },
                     window,
                     cx,
                 );

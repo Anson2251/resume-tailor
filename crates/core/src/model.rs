@@ -457,6 +457,30 @@ pub struct Letter {
     pub style: LetterStylePatch,
 }
 
+pub const DEFAULT_ADDITIONAL_HEADING: &str = "Additional Materials";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdditionalMaterials {
+    #[serde(default = "default_additional_heading")]
+    pub heading: String,
+    /// Raw Typst markup body (persisted in `additional.typ`).
+    #[serde(default)]
+    pub body: String,
+}
+
+fn default_additional_heading() -> String {
+    DEFAULT_ADDITIONAL_HEADING.to_string()
+}
+
+impl Default for AdditionalMaterials {
+    fn default() -> Self {
+        Self {
+            heading: default_additional_heading(),
+            body: String::new(),
+        }
+    }
+}
+
 /// Copy-on-write whole-field overrides keyed by stable ItemId.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Overrides {
@@ -483,6 +507,8 @@ pub struct Job {
     pub tailoring: Tailoring,
     #[serde(default)]
     pub letter: Letter,
+    #[serde(default)]
+    pub additional: AdditionalMaterials,
     #[serde(default)]
     pub snapshots: Vec<Snapshot>,
 }
@@ -513,6 +539,7 @@ impl Job {
             overrides: Overrides::default(),
             tailoring: Tailoring::default(),
             letter: Letter::default(),
+            additional: AdditionalMaterials::default(),
             snapshots: Vec::new(),
         }
     }

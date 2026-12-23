@@ -176,6 +176,7 @@ impl TemplatesPanel {
         let kind_str = match self.selected.kind {
             TemplateKind::Resume => "resume",
             TemplateKind::Letter => "letter",
+            TemplateKind::Additional => "additional",
         };
         let mut out = format!(
             "// @name: {}\n// @kind: {}\n// @api: 1\n",
@@ -249,6 +250,7 @@ impl TemplatesPanel {
         let kind_str = match kind {
             TemplateKind::Resume => "resume",
             TemplateKind::Letter => "letter",
+            TemplateKind::Additional => "additional",
         };
         let mut source = format!("// @name: {name}\n// @kind: {kind_str}\n// @api: 1\n");
         if !description.trim().is_empty() {
@@ -829,6 +831,7 @@ fn template_row(
     let badge = match kind {
         TemplateKind::Resume => "R",
         TemplateKind::Letter => "L",
+        TemplateKind::Additional => "A",
     };
     div()
         .id(ElementId::Name(id.into()))
@@ -893,6 +896,15 @@ fn compile_template_preview(
         TemplateKind::Letter => {
             let eff = resolve_letter(&master, None, &sample_job, Utc::now());
             engine.render_letter_preview(&eff, Some((&full_source, prov)), pixel_per_pt)
+        }
+        TemplateKind::Additional => {
+            let eff = resume_tailor_core::resolve_additional(
+                &master,
+                None,
+                &sample_job,
+                Utc::now(),
+            );
+            engine.render_additional_preview(&eff, Some((&full_source, prov)), pixel_per_pt)
         }
     }
     .map_err(|e| e.to_string())?;

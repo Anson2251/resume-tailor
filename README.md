@@ -15,7 +15,7 @@ Your workspace has three layers:
 
 1. Master resume (`master.toml`) holds your contact info, summary, education, experience, projects, skills, and any custom sections.
 2. Pulses (application cycles) group jobs under folders like `Fall 2026` and can set shared layout defaults.
-3. Jobs live inside a pulse (`job.toml`, `jd.md`, `letter.md`, `snapshots/`, `attachments/`). Each job records which items are visible, their order, and field-level overrides on top of the master resume.
+3. Jobs live inside a pulse (`job.toml`, `jd.md`, `letter.md`, `additional.typ`, `snapshots/`, `attachments/`). Each job records which items are visible, their order, and field-level overrides on top of the master resume.
 
 When you edit an entry inside a job, only the changed fields are saved as overrides. You can promote a job override back to your master resume or revert an entry to inherit from master again.
 
@@ -35,11 +35,15 @@ Four built-in resume templates are included (`compact`, `classic`, `modern`, and
 
 The renderer bundles static open-source fonts across sans-serif (`Libertinus Sans`, `Source Sans 3`, `Lato`, `Atkinson Hyperlegible Next`), serif (`Libertinus Serif`, `EB Garamond`, `CMU Serif`, `TeX Gyre Termes`, `New Computer Modern`), and monospace (`IBM Plex Mono`, `DejaVu Sans Mono`). You can customize the accent color palette, density, paper size (US Letter or A4), page columns, and per-section 1-column or 2-column layout from the preview toolbar.
 
-### Job descriptions, cover letters, and snapshots
+### Job descriptions, cover letters, additional materials, and snapshots
 
 Each job has a JD tab for editing posting metadata (company, role, posting ID, URL) and the job description text (`jd.md`). You can also import a JD PDF to extract its text with MuPDF and copy the PDF into the job folder.
 
-Cover letters (`letter.md`) have their own editor and live preview. When you are ready to submit an application, you can finalize an immutable snapshot of the resume, cover letter, and template metadata in History, or export the compiled PDF (with an option to reveal it in Finder / File Explorer and remember your preference). Right-clicking any PDF pill in the Jobs sidebar lets you add, rename, reveal, or delete files in the job folder.
+Cover letters (`letter.md`) have their own editor and live preview.
+
+Additional materials (`additional.typ`) provide a formal, plain Typst document per job for portfolios or extra JD requirements, with a customizable heading (stored in `job.toml`) and a raw Typst body. It inherits its accent color, density, and paper size from the job's effective resume style and its font from the job's cover letter style, and exports to `additional-materials.pdf`.
+
+When you are ready to submit an application, you can finalize an immutable snapshot of the resume, cover letter, and template metadata in History, or export the compiled PDF (with an option to reveal it in Finder / File Explorer and remember your preference). Right-clicking any PDF pill in the Jobs sidebar lets you add, rename, reveal, or delete files in the job folder.
 
 ### Job archive export and import
 
@@ -53,7 +57,7 @@ Legacy `.zip` and `.json` workspace archives can also be imported from the File 
 
 ### MCP integration
 
-While the app is open, it exposes workspace tools over two MCP transports so external AI assistants can read your master resume and JD, tailor entries, adjust section layout, and inspect rendered page previews:
+While the app is open, it exposes workspace tools over two MCP transports so external AI assistants can read your master resume and JD, tailor entries, edit cover letters and additional materials (`get_additional` / `set_additional`), adjust section layout, and inspect rendered page previews (`render_preview` and `export_pdf` support `resume`, `letter`, and `additional`):
 
 - Local IPC socket bridged via stdio (`resume-tailor mcp`)
 - Embedded Streamable HTTP server (enabled by default; configure with `--mcp-http <addr>` and `--mcp-http-path <path>`, or disable with `--no-mcp-http`)

@@ -188,6 +188,12 @@ pub enum Action {
         handle: String,
         status: Status,
     },
+    SetAdditional {
+        pulse: String,
+        handle: String,
+        heading: Option<String>,
+        body: Option<String>,
+    },
     FinaliseJob {
         pulse: String,
         handle: String,
@@ -1395,6 +1401,26 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                 }
             }
             job_mut.revision += 1;
+            Ok(ApplyOutcome::default())
+        }
+
+        Action::SetAdditional {
+            pulse,
+            handle,
+            heading,
+            body,
+        } => {
+            let job = ws
+                .jobs
+                .get_mut(&(pulse.clone(), handle.clone()))
+                .ok_or(CoreError::JobNotFound { pulse, handle })?;
+            if let Some(h) = heading {
+                job.additional.heading = h;
+            }
+            if let Some(b) = body {
+                job.additional.body = b;
+            }
+            job.revision += 1;
             Ok(ApplyOutcome::default())
         }
     }

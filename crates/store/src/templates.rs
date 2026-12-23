@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 pub enum TemplateKind {
     Resume,
     Letter,
+    Additional,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +140,8 @@ pub fn parse_template_header(id: &str, source: &str, builtin: bool) -> TemplateM
                     "kind" => {
                         if v.eq_ignore_ascii_case("letter") {
                             kind = TemplateKind::Letter;
+                        } else if v.eq_ignore_ascii_case("additional") {
+                            kind = TemplateKind::Additional;
                         } else if v.eq_ignore_ascii_case("resume") {
                             kind = TemplateKind::Resume;
                         }
