@@ -25,6 +25,7 @@ fn sample_workspace() -> Workspace {
         field: "Computer Science".into(),
         start_date: "2022".into(),
         end_date: "2027".into(),
+        pursuing: true,
         gpa: "3.9/4.0".into(),
         details: "- Dean's Honours List".into(),
     });

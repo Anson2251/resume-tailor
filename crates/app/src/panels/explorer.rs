@@ -30,6 +30,7 @@ pub struct ExplorerPanel {
     focus_handle: FocusHandle,
     state: SharedAppState,
     active_pulse: Option<String>,
+    active_job: Option<(String, String)>,
     filter_input: Entity<InputState>,
     on_action: Box<dyn Fn(ExplorerAction, &mut Window, &mut App) + 'static>,
     _subs: Vec<Subscription>,
@@ -55,6 +56,7 @@ impl ExplorerPanel {
             focus_handle: cx.focus_handle(),
             state,
             active_pulse,
+            active_job: None,
             filter_input,
             on_action: Box::new(on_action),
             _subs: vec![sub],
@@ -64,6 +66,13 @@ impl ExplorerPanel {
     pub fn set_active_pulse(&mut self, pulse: Option<String>, cx: &mut Context<Self>) {
         if self.active_pulse != pulse {
             self.active_pulse = pulse;
+            cx.notify();
+        }
+    }
+
+    pub fn set_active_job(&mut self, job: Option<(String, String)>, cx: &mut Context<Self>) {
+        if self.active_job != job {
+            self.active_job = job;
             cx.notify();
         }
     }
@@ -363,6 +372,11 @@ impl Render for ExplorerPanel {
                     Status::Rejected | Status::Withdrawn => theme.danger,
                 };
 
+                let is_active = self
+                    .active_job
+                    .as_ref()
+                    .is_some_and(|(ap, ah)| ap == jp && ah == handle);
+
                 tree = tree.child(
                     div()
                         .w_full()
@@ -374,10 +388,18 @@ impl Render for ExplorerPanel {
                         .px_2()
                         .py_1p5()
                         .rounded_sm()
-                        .bg(theme.background)
-                        .hover(|s| s.bg(theme.list_hover))
+                        .bg(if is_active {
+                            theme.list_active
+                        } else {
+                            theme.background
+                        })
+                        .when(!is_active, |d| d.hover(|s| s.bg(theme.list_hover)))
                         .border_1()
-                        .border_color(theme.border)
+                        .border_color(if is_active {
+                            theme.primary
+                        } else {
+                            theme.border
+                        })
                         .child(
                             div()
                                 .w_full()

@@ -10,6 +10,7 @@ fn edu(id: &str, school: &str, degree: &str) -> Education {
         field: "Computer Science".into(),
         start_date: "2022".into(),
         end_date: "2027".into(),
+        pursuing: true,
         gpa: "3.9".into(),
         details: String::new(),
     }
@@ -392,6 +393,17 @@ fn precedence_job_beats_pulse_beats_master_and_letter_resolution() {
     );
     assert_eq!(letter.re_line, "Re: Rust Systems Intern (Posting 493075)");
     assert_eq!(letter.credential_line.value, "BCS Candidate | University of Waterloo");
+
+    // Marking the degree as obtained (not pursuing) omits "Candidate".
+    for e in &mut ws.master.education {
+        e.pursuing = false;
+    }
+    let obtained_line = default_credential_line(
+        &ws.master,
+        ws.pulses.get("Cycle 2"),
+        ws.jobs.get(&("Cycle 2".into(), "493075".into())),
+    );
+    assert_eq!(obtained_line, "BCS | University of Waterloo");
     assert_eq!(letter.date_display, "December 12, 2026");
 }
 

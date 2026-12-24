@@ -453,6 +453,78 @@ fn infer_mcp_focus(tool: &str, args: &Value) -> (Option<McpFocusTarget>, String)
     (target, label)
 }
 
+/// Human-readable display name for an MCP tool ID shown in the status bar, activity log,
+/// and editor live-focus badges. Unknown IDs fall back to Title Case.
+pub fn tool_display_name(tool: &str) -> std::borrow::Cow<'static, str> {
+    use std::borrow::Cow;
+    let label = match tool {
+        // Workspace & Discovery
+        "list_pulses" => "List Pulses",
+        "list_jobs" => "List Jobs",
+        "get_master" => "Read Master Resume",
+        "get_effective_resume" => "Read Job Resume",
+        "get_jd" => "Read Job Description",
+        "get_additional" => "Read Additional Materials",
+        "list_snapshots" => "List Snapshots",
+        "list_notes" => "List Notes",
+        "list_templates" => "List Templates",
+        "list_manuals" => "List Manuals",
+        "read_manual" => "Read Manual",
+        // Creating & Job Documents
+        "create_pulse" => "Create Pulse",
+        "create_job" => "Create Job",
+        "set_jd" => "Update Job Description",
+        "set_letter" => "Update Cover Letter",
+        "set_additional" => "Update Additional Materials",
+        "set_note" => "Save Note",
+        // Resume Content
+        "set_contact" => "Update Contact Info",
+        "set_resume_header" => "Update Resume Header",
+        "add_item" => "Add Resume Entry",
+        "set_item_field" => "Edit Resume Entry",
+        "reset_item_field" => "Reset Entry to Master",
+        "promote_override_to_master" => "Promote Edit to Master",
+        // Order, Visibility & Layout
+        "move_item" => "Reorder Entry",
+        "move_section" => "Reorder Section",
+        "set_item_order" => "Set Entry Order",
+        "reset_item_order" => "Reset Entry Order",
+        "show_items" => "Show Entries",
+        "hide_items" => "Hide Entries",
+        "set_section_settings" => "Update Section Settings",
+        "set_layout_style" => "Update Layout Style",
+        // Verification, Export & History
+        "validate_field" => "Validate Markup",
+        "render_preview" => "Render Preview",
+        "export_pdf" => "Export PDF",
+        "finalise_job" => "Save Snapshot",
+        _ => {
+            let titled = tool
+                .split(['_', '-'])
+                .filter(|s| !s.is_empty())
+                .map(|word| {
+                    let mut chars = word.chars();
+                    match chars.next() {
+                        Some(first) => {
+                            let mut out = first.to_uppercase().to_string();
+                            out.push_str(chars.as_str());
+                            out
+                        }
+                        None => String::new(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Cow::Owned(if titled.is_empty() {
+                tool.to_string()
+            } else {
+                titled
+            });
+        }
+    };
+    Cow::Borrowed(label)
+}
+
 pub type SharedAppState = Arc<Mutex<AppState>>;
 
 /// Build a rich sample showcase workspace (Bob Smith) demonstrating every resume & cover letter
@@ -533,6 +605,7 @@ fn seed_sample_workspace(ws: &mut Workspace) {
         field: "Computer Science".into(),
         start_date: "2016".into(),
         end_date: "2020".into(),
+        pursuing: false,
         gpa: "3.8/4.0".into(),
         details: "Coursework: **Data Structures**, Compilers, HCI".into(),
     });
@@ -543,6 +616,7 @@ fn seed_sample_workspace(ws: &mut Workspace) {
         field: "Software Systems".into(),
         start_date: "Fall 2018".into(),
         end_date: String::new(),
+        pursuing: false,
         gpa: String::new(),
         details: "Dean's International Honours List".into(),
     });

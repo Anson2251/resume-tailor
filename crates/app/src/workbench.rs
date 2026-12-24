@@ -12,7 +12,7 @@ use crate::panels::{
     DocumentEditorPanel, ExplorerAction, ExplorerPanel, HistoryPanel, JdPanel, NotesPanel,
     OutlineJump, OutlinePanel, PdfPreviewPanel, PreviewTarget, SearchDialogBody, TemplatesPanel,
 };
-use crate::state::{McpFocusTarget, SharedAppState};
+use crate::state::{tool_display_name, McpFocusTarget, SharedAppState};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dock::{
     BasePanelView, DockArea, DockLayout, DockPlacement, DockSkin, PanelHandle, PanelId, PanelStyle,
@@ -766,11 +766,17 @@ impl WorkbenchView {
             }
             ExplorerAction::OpenPreview(target) => {
                 let target_for_map = target.clone();
-                let resume_scope = match &target {
+                let focus_scope = match &target {
                     PreviewTarget::Resume(s) => Some(s.clone()),
-                    _ => None,
+                    PreviewTarget::Letter { pulse, handle }
+                    | PreviewTarget::Additional { pulse, handle }
+                    | PreviewTarget::Snapshot { pulse, handle, .. } => Some(Scope::Job {
+                        pulse: pulse.clone(),
+                        handle: handle.clone(),
+                    }),
+                    PreviewTarget::PdfFile(_) => None,
                 };
-                if let Some(ref s) = resume_scope {
+                if let Some(ref s) = focus_scope {
                     self.set_outline_scope(s.clone(), cx);
                 }
                 let mut created_weak: Option<WeakEntity<PdfPreviewPanel>> = None;
@@ -784,7 +790,7 @@ impl WorkbenchView {
                 if let Some(weak) = created_weak {
                     self.preview_entities.insert(target_for_map, weak);
                 }
-                if let (Some(fh), Some(sc)) = (created_focus, resume_scope) {
+                if let (Some(fh), Some(sc)) = (created_focus, focus_scope) {
                     self._focus_subs.push(cx.on_focus_in(
                         &fh,
                         window,
@@ -799,10 +805,16 @@ impl WorkbenchView {
                 handle: job_handle,
             } => {
                 self.select_pulse(pulse.clone(), cx);
+                let focus_scope = Scope::Job {
+                    pulse: pulse.clone(),
+                    handle: job_handle.clone(),
+                };
+                self.set_outline_scope(focus_scope.clone(), cx);
                 let key = TabKey::Letter {
                     pulse: pulse.clone(),
                     handle: job_handle.clone(),
                 };
+                let mut created_focus: Option<FocusHandle> = None;
                 let weak_self_let_prev = cx.entity().downgrade();
                 self.open_or_focus_tab(key, window, cx, |window, cx| {
                     let panel = cx.new(|cx| {
@@ -817,18 +829,34 @@ impl WorkbenchView {
                                 });
                             })
                     });
+                    created_focus = Some(Focusable::focus_handle(&panel, cx));
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
                 });
+                if let Some(fh) = created_focus {
+                    self._focus_subs.push(cx.on_focus_in(
+                        &fh,
+                        window,
+                        move |this, _, cx| {
+                            this.set_outline_scope(focus_scope.clone(), cx);
+                        },
+                    ));
+                }
             }
             ExplorerAction::OpenAdditional {
                 pulse,
                 handle: job_handle,
             } => {
                 self.select_pulse(pulse.clone(), cx);
+                let focus_scope = Scope::Job {
+                    pulse: pulse.clone(),
+                    handle: job_handle.clone(),
+                };
+                self.set_outline_scope(focus_scope.clone(), cx);
                 let key = TabKey::Additional {
                     pulse: pulse.clone(),
                     handle: job_handle.clone(),
                 };
+                let mut created_focus: Option<FocusHandle> = None;
                 let weak_self_add_prev = cx.entity().downgrade();
                 self.open_or_focus_tab(key, window, cx, |window, cx| {
                     let panel = cx.new(|cx| {
@@ -843,8 +871,18 @@ impl WorkbenchView {
                                 });
                             })
                     });
+                    created_focus = Some(Focusable::focus_handle(&panel, cx));
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
                 });
+                if let Some(fh) = created_focus {
+                    self._focus_subs.push(cx.on_focus_in(
+                        &fh,
+                        window,
+                        move |this, _, cx| {
+                            this.set_outline_scope(focus_scope.clone(), cx);
+                        },
+                    ));
+                }
             }
             ExplorerAction::OpenJd {
                 pulse,
@@ -895,6 +933,16 @@ impl WorkbenchView {
     }
 
     fn set_outline_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        let active_job = match &scope {
+            Scope::Job { pulse, handle } => Some((pulse.clone(), handle.clone())),
+            Scope::Master | Scope::Pulse { .. } => None,
+        };
+        let explorer = self.explorer.clone();
+        cx.defer(move |cx| {
+            explorer.update(cx, |e, cx| {
+                e.set_active_job(active_job, cx);
+            });
+        });
         self.outline.update(cx, |o, cx| {
             o.set_scope(scope, cx);
         });
@@ -1473,7 +1521,11 @@ impl Render for WorkbenchView {
                                 theme.muted_foreground.opacity(0.5)
                             };
                             let status_text = if is_active {
-                                format!("Tailoring: {} ({})", status.label, status.last_tool)
+                                format!(
+                                    "Tailoring: {} ({})",
+                                    status.label,
+                                    tool_display_name(&status.last_tool)
+                                )
                             } else {
                                 format!("Last: {}", status.label)
                             };
@@ -1795,9 +1847,13 @@ impl Render for WorkbenchView {
                                     for (idx, item) in activity.iter().enumerate() {
                                         let ok = item.ok;
                                         let dot_color = if ok { t.success } else { t.danger };
-                                        let tool_name = item.tool.clone();
+                                        let tool_name = tool_display_name(&item.tool).into_owned();
                                         let summary = item.summary.clone();
-                                        let detail_tool = item.tool.clone();
+                                        let detail_tool = format!(
+                                            "{} ({})",
+                                            tool_display_name(&item.tool),
+                                            item.tool
+                                        );
                                         let detail_summary = item.summary.clone();
                                         let detail_args = item.arguments.clone();
                                         let detail_err = item.error.clone();

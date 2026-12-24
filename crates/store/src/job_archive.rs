@@ -1016,6 +1016,7 @@ fn build_new_item(sec: &SectionId, id: ItemId, fields: &BTreeMap<String, String>
             field: s("field"),
             start_date: s("start_date"),
             end_date: s("end_date"),
+            pursuing: fields.get("pursuing").is_some_and(|v| v == "true"),
             gpa: s("gpa"),
             details: s("details"),
         }),

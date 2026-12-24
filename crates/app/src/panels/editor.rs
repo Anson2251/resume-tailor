@@ -4,7 +4,7 @@ use crate::panels::dialogs::{
     open_rename_custom_section_dialog, open_use_master_dialog,
 };
 use crate::panels::PreviewTarget;
-use crate::state::{McpFocusTarget, SharedAppState};
+use crate::state::{tool_display_name, McpFocusTarget, SharedAppState};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -379,7 +379,7 @@ impl DocumentEditorPanel {
         for sec in &eff.sections {
             for item in &sec.items {
                 for (field, ann) in &item.fields {
-                    if field == "current" {
+                    if field == "current" || field == "pursuing" {
                         continue;
                     }
                     let key = format!("item.{}.{}", item.id, field);
@@ -1038,7 +1038,7 @@ impl Render for DocumentEditorPanel {
                             })?;
                         let badge = match field {
                             Some(f) => format!("LLM · {f}"),
-                            None => format!("LLM · {}", s.last_tool),
+                            None => format!("LLM · {}", tool_display_name(&s.last_tool)),
                         };
                         Some((key, badge))
                     }
@@ -1067,7 +1067,7 @@ impl Render for DocumentEditorPanel {
                             })?;
                         let badge = match field {
                             Some(f) => format!("LLM · {f}"),
-                            None => format!("LLM · {}", s.last_tool),
+                            None => format!("LLM · {}", tool_display_name(&s.last_tool)),
                         };
                         Some((key, badge))
                     }
@@ -1426,6 +1426,7 @@ impl DocumentEditorPanel {
                                                 field: String::new(),
                                                 start_date: String::new(),
                                                 end_date: String::new(),
+                                                pursuing: false,
                                                 gpa: String::new(),
                                                 details: String::new(),
                                             })
@@ -2335,6 +2336,13 @@ impl DocumentEditorPanel {
                                 ));
                         }
                         Some(BuiltinSection::Education) => {
+                            let is_pursuing = item
+                                .fields
+                                .get("pursuing")
+                                .is_some_and(|a| a.value == "true");
+                            let scope_purs = self.scope.clone();
+                            let id_purs = item.id.clone();
+
                             item_card = item_card
                                 .child(
                                     div()
@@ -2381,6 +2389,56 @@ impl DocumentEditorPanel {
                                             &k("end_date"),
                                             ov("end_date"),
                                         )),
+                                )
+                                .child(
+                                    div()
+                                        .id(ElementId::Name(
+                                            format!("it-purs-{s_idx}-{i_idx}").into(),
+                                        ))
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let next = !is_pursuing;
+                                            let mut guard = this.state.lock().unwrap();
+                                            let _ = guard.apply_action(Action::SetItemField {
+                                                scope: scope_purs.clone(),
+                                                item_id: id_purs.clone(),
+                                                field: "pursuing".into(),
+                                                value: next.to_string(),
+                                            });
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            div()
+                                                .size(px(15.0))
+                                                .rounded(px(3.0))
+                                                .border_1()
+                                                .border_color(if is_pursuing {
+                                                    theme.primary
+                                                } else {
+                                                    theme.input
+                                                })
+                                                .bg(if is_pursuing {
+                                                    theme.primary
+                                                } else {
+                                                    theme.background
+                                                })
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .text_xs()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(theme.primary_foreground)
+                                                .when(is_pursuing, |d| d.child("✓")),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.foreground)
+                                                .child("Pursuing (not yet obtained)"),
+                                        ),
                                 )
                                 .child(self.render_labeled_textarea(
                                     &theme,
@@ -2491,6 +2549,7 @@ fn field_label(field: &str) -> &'static str {
         "degree" => "Degree",
         "field" => "Field of study",
         "gpa" => "GPA",
+        "pursuing" => "Pursuing",
         "category" => "Category",
         "heading" => "Heading",
         "sub" => "Subtitle",

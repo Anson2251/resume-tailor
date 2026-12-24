@@ -309,6 +309,7 @@ fn set_master_field_inner(
             "field" => e.field = value,
             "start_date" => e.start_date = value,
             "end_date" => e.end_date = value,
+            "pursuing" => e.pursuing = value == "true",
             "gpa" => e.gpa = value,
             "details" => e.details = value,
             _ => return Err(CoreError::UnknownField { item_id: item_id.into(), field: field.into() }),

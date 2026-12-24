@@ -388,6 +388,7 @@ fn fields_from_education(e: &Education) -> BTreeMap<String, String> {
         ("field".into(), e.field.clone()),
         ("start_date".into(), e.start_date.clone()),
         ("end_date".into(), e.end_date.clone()),
+        ("pursuing".into(), e.pursuing.to_string()),
         ("gpa".into(), e.gpa.clone()),
         ("details".into(), e.details.clone()),
     ])
@@ -528,8 +529,10 @@ pub fn default_credential_line(master: &Master, pulse: Option<&Pulse>, job: Opti
     match (degree.is_empty(), school.is_empty()) {
         (true, true) => String::new(),
         (true, false) => school.to_string(),
-        (false, true) => format!("{degree} Candidate"),
-        (false, false) => format!("{degree} Candidate | {school}"),
+        (false, true) if edu.pursuing => format!("{degree} Candidate"),
+        (false, false) if edu.pursuing => format!("{degree} Candidate | {school}"),
+        (false, true) => degree.to_string(),
+        (false, false) => format!("{degree} | {school}"),
     }
 }
 

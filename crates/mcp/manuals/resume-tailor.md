@@ -44,6 +44,7 @@ Mechanics live here; for the writing and coaching craft, read the manual that ow
 - `add_item` creates a new item in Master (`experience`, `projects`, `education`, or `skills`). Pass `hidden_by_default: true` for niche/one-off items so they stay hidden everywhere until explicitly enabled on a job with `show_items`.
 - `set_section_settings` configures a section's `direction` (`"col"` 1-column stack or `"row"` 2-column grid), `visible`, or custom heading `title` / `reset_title` at `master`, `pulse`, or `job` scope.
 - `set_layout_style` configures page-level `columns` (`"1"` or `"2"`), `template` (`compact`, `classic`, `modern`, `minimal`, or a custom template from `list_templates`), `accent` hex color, `font` (`sans`, `serif`, `mono`, or a font family), `reset_font`, `density` (`0.55`–`1.5`), and `paper` (`letter` or `a4`) at `master`, `pulse`, or `job` scope.
+- **Space-saving tip:** When tightening a resume onto one page, setting `font: "serif"` and using `direction: "row"` (2-column) on compact sections like `education` or `skills` can save noticeable vertical space before cutting content.
 
 ## Rich fields: Markdown -> Typst (and raw Typst for Additional Materials)
 

@@ -112,6 +112,8 @@ pub struct Education {
     pub field: String,
     pub start_date: String,
     pub end_date: String,
+    #[serde(default)]
+    pub pursuing: bool,
     pub gpa: String,
     /// Typst markup string.
     pub details: String,

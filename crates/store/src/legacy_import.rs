@@ -588,6 +588,7 @@ pub fn parse_legacy_archive(
             field: e.field,
             start_date: e.start_date,
             end_date: e.end_date,
+            pursuing: false,
             gpa: e.gpa,
             details: markdown_to_typst(&e.details),
         })

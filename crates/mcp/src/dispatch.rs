@@ -880,6 +880,7 @@ fn dispatch_tool_inner(
                     field: s("field"),
                     start_date: s("start_date"),
                     end_date: s("end_date"),
+                    pursuing: args.get("pursuing").and_then(Value::as_bool).unwrap_or(false),
                     gpa: s("gpa"),
                     details: s("details"),
                 }),

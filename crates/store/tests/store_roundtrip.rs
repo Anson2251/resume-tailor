@@ -20,6 +20,7 @@ fn workspace_save_and_load_roundtrip_including_notes_and_snapshots() {
         field: "CS".into(),
         start_date: "2022".into(),
         end_date: "2027".into(),
+        pursuing: true,
         gpa: "3.9".into(),
         details: String::new(),
     });
