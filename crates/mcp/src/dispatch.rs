@@ -637,7 +637,7 @@ fn dispatch_tool_inner(
                 .get_mut(&(pulse.clone(), handle.clone()))
                 .ok_or_else(|| format!("job not found: {pulse}/{handle}"))?;
             job.jd = text;
-            job.revision += 1;
+            job.touch();
             store.save_job(&pulse, job).map_err(|e| e.to_string())?;
             Ok(json!({ "ok": true, "revision": job.revision }))
         }
@@ -1135,7 +1135,7 @@ fn dispatch_tool_inner(
             if let Some(show_re) = args.get("show_re_line").and_then(Value::as_bool) {
                 job.letter.show_re_line = Some(show_re);
             }
-            job.revision += 1;
+            job.touch();
             store.save_job(&pulse, job).map_err(|e| e.to_string())?;
             Ok(json!({ "ok": true, "revision": job.revision }))
         }

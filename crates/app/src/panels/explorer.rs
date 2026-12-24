@@ -63,6 +63,10 @@ impl ExplorerPanel {
         }
     }
 
+    pub fn active_pulse(&self) -> Option<&str> {
+        self.active_pulse.as_deref()
+    }
+
     pub fn set_active_pulse(&mut self, pulse: Option<String>, cx: &mut Context<Self>) {
         if self.active_pulse != pulse {
             self.active_pulse = pulse;
@@ -140,6 +144,7 @@ impl Render for ExplorerPanel {
             status: Status,
             snap_count: usize,
             pdfs: Vec<std::path::PathBuf>,
+            sort_time: chrono::DateTime<chrono::Utc>,
         }
 
         let (active_pulse, jobs) = {
@@ -151,7 +156,7 @@ impl Render for ExplorerPanel {
                 .cloned()
                 .or_else(|| guard.workspace.pulses.keys().next().cloned());
 
-            let jobs: Vec<JobRowInfo> = if let Some(ref ap) = active_pulse {
+            let mut jobs: Vec<JobRowInfo> = if let Some(ref ap) = active_pulse {
                 guard
                     .workspace
                     .jobs
@@ -178,12 +183,18 @@ impl Render for ExplorerPanel {
                             status: j.status,
                             snap_count: j.snapshots.len(),
                             pdfs,
+                            sort_time: j.sort_timestamp(),
                         }
                     })
                     .collect()
             } else {
                 Vec::new()
             };
+            jobs.sort_by(|a, b| {
+                b.sort_time
+                    .cmp(&a.sort_time)
+                    .then_with(|| a.handle.cmp(&b.handle))
+            });
             (active_pulse, jobs)
         };
 

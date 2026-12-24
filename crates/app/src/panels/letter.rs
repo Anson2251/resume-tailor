@@ -150,7 +150,7 @@ impl CoverLetterPanel {
                                 .get_mut(&(this.pulse.clone(), this.handle.clone()))
                             {
                                 ($setter)(j, val);
-                                j.revision += 1;
+                                j.touch();
                                 let cloned = j.clone();
                                 let _ = guard.store.save_job(&this.pulse, &cloned);
                                 guard.version += 1;

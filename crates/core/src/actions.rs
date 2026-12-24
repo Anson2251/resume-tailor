@@ -424,7 +424,7 @@ fn write_item_order_for_scope(
                     j.layout.item_order.remove(section_id);
                 }
             }
-            j.revision += 1;
+            j.touch();
             Ok(())
         }
     }
@@ -461,7 +461,7 @@ fn write_section_order_for_scope(
                     handle: handle.clone(),
                 })?;
             j.layout.section_order = compact_order(&inherited, target);
-            j.revision += 1;
+            j.touch();
             Ok(())
         }
     }
@@ -557,12 +557,15 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                 })?
                 .clone();
 
+            let now = Utc::now();
             let mut copy = source;
             copy.id = Uuid::new_v4();
             copy.handle = target_handle;
             copy.revision = 1;
             copy.status = Status::Draft;
             copy.snapshots.clear();
+            copy.created_at = Some(now);
+            copy.updated_at = Some(now);
             ws.jobs.insert(target_key, copy);
             Ok(ApplyOutcome::default())
         }
@@ -717,7 +720,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         .get_mut(&(pulse.clone(), handle.clone()))
                         .ok_or(CoreError::JobNotFound { pulse, handle })?;
                     merge_style_patch(&mut j.layout, patch);
-                    j.revision += 1;
+                    j.touch();
                 }
             }
             Ok(ApplyOutcome::default())
@@ -757,7 +760,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         .get_mut(&(pulse.clone(), handle.clone()))
                         .ok_or(CoreError::JobNotFound { pulse, handle })?;
                     merge_letter_style_patch(&mut j.letter.style, patch);
-                    j.revision += 1;
+                    j.touch();
                 }
             }
             Ok(ApplyOutcome::default())
@@ -807,7 +810,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         .or_default()
                         .insert(field, value);
                 }
-                job.revision += 1;
+                job.touch();
                 Ok(ApplyOutcome::default())
             }
         },
@@ -849,7 +852,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         _ => None,
                     };
                 }
-                job.revision += 1;
+                job.touch();
                 Ok(ApplyOutcome::default())
             }
         },
@@ -915,7 +918,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                     job.overrides.items.remove(&item_id);
                 }
             }
-            job.revision += 1;
+            job.touch();
             Ok(ApplyOutcome::default())
         }
 
@@ -954,7 +957,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         if fields.is_empty() {
                             job.overrides.items.remove(&item_id);
                         }
-                        job.revision += 1;
+                        job.touch();
                     }
                 }
             }
@@ -1045,7 +1048,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         .get_mut(&(pulse.clone(), handle.clone()))
                         .ok_or(CoreError::JobNotFound { pulse, handle })?;
                     j.layout.item_order.remove(&section_id);
-                    j.revision += 1;
+                    j.touch();
                 }
             }
             Ok(ApplyOutcome::default())
@@ -1129,7 +1132,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         .get_mut(&(pulse.clone(), handle.clone()))
                         .ok_or(CoreError::JobNotFound { pulse, handle })?;
                     j.layout.section_order = None;
-                    j.revision += 1;
+                    j.touch();
                 }
             }
             Ok(ApplyOutcome::default())
@@ -1191,7 +1194,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         if inherited_hidden {
                             j.layout.show.entry(sec).or_default().insert(item_id);
                         }
-                        j.revision += 1;
+                        j.touch();
                     }
                 }
             }
@@ -1249,7 +1252,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         if !inherited_hidden {
                             j.layout.hide.entry(sec).or_default().insert(item_id);
                         }
-                        j.revision += 1;
+                        j.touch();
                     }
                 }
             }
@@ -1289,7 +1292,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                         .get_mut(&(pulse.clone(), handle.clone()))
                         .ok_or(CoreError::JobNotFound { pulse, handle })?;
                     merge_section_patch(&mut j.layout, section_id, patch);
-                    j.revision += 1;
+                    j.touch();
                 }
             }
             Ok(ApplyOutcome::default())
@@ -1305,7 +1308,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                 .get_mut(&(pulse.clone(), handle.clone()))
                 .ok_or(CoreError::JobNotFound { pulse, handle })?;
             j.status = status;
-            j.revision += 1;
+            j.touch();
             Ok(ApplyOutcome::default())
         }
 
@@ -1341,7 +1344,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
 
             let job_mut = ws.jobs.get_mut(&(pulse, handle)).unwrap();
             job_mut.snapshots.push(snapshot);
-            job_mut.revision += 1;
+            job_mut.touch();
             Ok(ApplyOutcome {
                 impact: None,
                 snapshot_id: Some(snap_id),
@@ -1401,7 +1404,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
                     }
                 }
             }
-            job_mut.revision += 1;
+            job_mut.touch();
             Ok(ApplyOutcome::default())
         }
 
@@ -1421,7 +1424,7 @@ pub fn apply(ws: &mut Workspace, action: Action) -> Result<ApplyOutcome, CoreErr
             if let Some(b) = body {
                 job.additional.body = b;
             }
-            job.revision += 1;
+            job.touch();
             Ok(ApplyOutcome::default())
         }
     }

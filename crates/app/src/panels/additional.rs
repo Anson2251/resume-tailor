@@ -106,7 +106,7 @@ impl AdditionalMaterialsPanel {
         let saved_job = if let Some(job) = guard.workspace.jobs.get_mut(&key) {
             job.additional.heading = heading;
             job.additional.body = body;
-            job.revision += 1;
+            job.touch();
             Some(job.clone())
         } else {
             None

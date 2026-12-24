@@ -1,3 +1,4 @@
+use crate::config::{self, SavedTab, WorkspaceSession};
 use crate::icons::{fluent_icon, FluentIcon};
 use crate::menu::{
     About, CloseWindow, ImportArchive, ImportJobArchive, Licenses, Minimize, NewJob, NewPulse,
@@ -48,6 +49,130 @@ enum TabKey {
     History { pulse: String, handle: String },
 }
 
+impl TabKey {
+    fn to_saved(&self) -> Option<SavedTab> {
+        match self {
+            TabKey::Editor(scope) => Some(SavedTab::ResumeEditor {
+                scope: scope.clone(),
+            }),
+            TabKey::Preview(PreviewTarget::Resume(scope)) => Some(SavedTab::ResumePreview {
+                scope: scope.clone(),
+            }),
+            TabKey::Preview(PreviewTarget::Letter { pulse, handle }) => {
+                Some(SavedTab::LetterPreview {
+                    pulse: pulse.clone(),
+                    handle: handle.clone(),
+                })
+            }
+            TabKey::Preview(PreviewTarget::Additional { pulse, handle }) => {
+                Some(SavedTab::AdditionalPreview {
+                    pulse: pulse.clone(),
+                    handle: handle.clone(),
+                })
+            }
+            TabKey::Preview(PreviewTarget::PdfFile(path)) => Some(SavedTab::PdfFile {
+                path: path.clone(),
+            }),
+            TabKey::Preview(PreviewTarget::Snapshot { .. }) => None,
+            TabKey::Letter { pulse, handle } => Some(SavedTab::LetterEditor {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            }),
+            TabKey::Additional { pulse, handle } => Some(SavedTab::AdditionalEditor {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            }),
+            TabKey::Jd { pulse, handle } => Some(SavedTab::Jd {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            }),
+            TabKey::History { pulse, handle } => Some(SavedTab::History {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            }),
+        }
+    }
+
+    fn from_saved(saved: &SavedTab) -> Self {
+        match saved {
+            SavedTab::ResumeEditor { scope } => TabKey::Editor(scope.clone()),
+            SavedTab::ResumePreview { scope } => {
+                TabKey::Preview(PreviewTarget::Resume(scope.clone()))
+            }
+            SavedTab::LetterEditor { pulse, handle } => TabKey::Letter {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            },
+            SavedTab::LetterPreview { pulse, handle } => {
+                TabKey::Preview(PreviewTarget::Letter {
+                    pulse: pulse.clone(),
+                    handle: handle.clone(),
+                })
+            }
+            SavedTab::AdditionalEditor { pulse, handle } => TabKey::Additional {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            },
+            SavedTab::AdditionalPreview { pulse, handle } => {
+                TabKey::Preview(PreviewTarget::Additional {
+                    pulse: pulse.clone(),
+                    handle: handle.clone(),
+                })
+            }
+            SavedTab::Jd { pulse, handle } => TabKey::Jd {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            },
+            SavedTab::History { pulse, handle } => TabKey::History {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            },
+            SavedTab::PdfFile { path } => TabKey::Preview(PreviewTarget::PdfFile(path.clone())),
+        }
+    }
+
+    fn focus_scope(&self) -> Option<Scope> {
+        match self {
+            TabKey::Editor(s) | TabKey::Preview(PreviewTarget::Resume(s)) => Some(s.clone()),
+            TabKey::Letter { pulse, handle }
+            | TabKey::Additional { pulse, handle }
+            | TabKey::Jd { pulse, handle }
+            | TabKey::History { pulse, handle }
+            | TabKey::Preview(PreviewTarget::Letter { pulse, handle })
+            | TabKey::Preview(PreviewTarget::Additional { pulse, handle })
+            | TabKey::Preview(PreviewTarget::Snapshot { pulse, handle, .. }) => Some(Scope::Job {
+                pulse: pulse.clone(),
+                handle: handle.clone(),
+            }),
+            TabKey::Preview(PreviewTarget::PdfFile(_)) => None,
+        }
+    }
+
+    fn is_preview(&self) -> bool {
+        matches!(self, TabKey::Preview(_))
+    }
+}
+
+fn saved_tab_exists(tab: &SavedTab, ws: &resume_tailor_core::Workspace) -> bool {
+    let scope_ok = |scope: &Scope| match scope {
+        Scope::Master => true,
+        Scope::Pulse { pulse } => ws.pulses.contains_key(pulse),
+        Scope::Job { pulse, handle } => ws.jobs.contains_key(&(pulse.clone(), handle.clone())),
+    };
+    match tab {
+        SavedTab::ResumeEditor { scope } | SavedTab::ResumePreview { scope } => scope_ok(scope),
+        SavedTab::LetterEditor { pulse, handle }
+        | SavedTab::LetterPreview { pulse, handle }
+        | SavedTab::AdditionalEditor { pulse, handle }
+        | SavedTab::AdditionalPreview { pulse, handle }
+        | SavedTab::Jd { pulse, handle }
+        | SavedTab::History { pulse, handle } => {
+            ws.jobs.contains_key(&(pulse.clone(), handle.clone()))
+        }
+        SavedTab::PdfFile { path } => path.is_file(),
+    }
+}
+
 /// Root VS Code / IDE-style workbench window hosting the leftmost tab rail
 /// (one tab per Cycle/Pulse + Cycles CRUD + Notes + Templates), the `DockArea` workbench,
 /// full-window Cycles/Notes/Templates views, and embedded `IpcServer`.
@@ -57,6 +182,8 @@ pub struct WorkbenchView {
     active_tab: WorkbenchTab,
     dock_area: Entity<DockArea>,
     open_tabs: HashMap<TabKey, PanelId>,
+    tab_order: Vec<TabKey>,
+    last_focused_tab: Option<TabKey>,
     editor_entities: HashMap<Scope, WeakEntity<DocumentEditorPanel>>,
     preview_entities: HashMap<PreviewTarget, WeakEntity<PdfPreviewPanel>>,
     explorer: Entity<ExplorerPanel>,
@@ -68,6 +195,7 @@ pub struct WorkbenchView {
     _focus_subs: Vec<Subscription>,
     mcp_connected: bool,
     http_display: Option<String>,
+    workspace_dir: PathBuf,
     workspace_display: String,
     last_seen_version: u64,
     last_seen_mcp_seq: u64,
@@ -91,9 +219,35 @@ impl WorkbenchView {
         dock_skin.set_panel_style(PanelStyle::TabBar, cx);
         dock_skin.set_close_button_visible(true, cx);
 
-        let initial_pulse = {
+        let saved_session = config::get_workspace_session(&workspace_dir);
+
+        let (initial_pulse, restored_tabs, restored_active_tab) = {
             let guard = state.lock().unwrap();
-            guard.workspace.pulses.keys().next().cloned()
+            let ws = &guard.workspace;
+            let pulse = saved_session
+                .active_pulse
+                .as_ref()
+                .filter(|p| ws.pulses.contains_key(*p))
+                .cloned()
+                .or_else(|| ws.pulses.keys().next().cloned());
+
+            let mut seen = HashSet::new();
+            let mut valid_tabs: Vec<TabKey> = Vec::new();
+            for st in &saved_session.open_tabs {
+                if saved_tab_exists(st, ws) {
+                    let key = TabKey::from_saved(st);
+                    if seen.insert(key.clone()) {
+                        valid_tabs.push(key);
+                    }
+                }
+            }
+            let active = saved_session
+                .active_tab
+                .as_ref()
+                .filter(|st| saved_tab_exists(st, ws))
+                .map(TabKey::from_saved)
+                .filter(|k| seen.contains(k));
+            (pulse, valid_tabs, active)
         };
 
         let weak_self_explorer = cx.entity().downgrade();
@@ -130,26 +284,66 @@ impl WorkbenchView {
 
         // Initial bi-panel workbench layout:
         // Left dock = Jobs (Master Resume + jobs in active cycle)
-        // Center = Horizontal split [ Editor tabs (Master + first job) | Live Typst PDF Preview ]
+        // Center = Restored open tabs (or default Master + first job | Live Typst PDF Preview)
         let initial_job_scope = {
             let guard = state.lock().unwrap();
-            guard
-                .workspace
-                .jobs
-                .keys()
-                .next()
-                .map(|(p, h)| Scope::Job {
-                    pulse: p.clone(),
-                    handle: h.clone(),
-                })
+            let newest_in = |pulse_filter: Option<&str>| {
+                guard
+                    .workspace
+                    .jobs
+                    .iter()
+                    .filter(|((p, _), _)| pulse_filter.is_none_or(|ap| p == ap))
+                    .max_by(|((_, h1), j1), ((_, h2), j2)| {
+                        j1.sort_timestamp()
+                            .cmp(&j2.sort_timestamp())
+                            .then_with(|| h2.cmp(h1))
+                    })
+                    .map(|((p, h), _)| Scope::Job {
+                        pulse: p.clone(),
+                        handle: h.clone(),
+                    })
+            };
+            initial_pulse
+                .as_deref()
+                .and_then(|ap| newest_in(Some(ap)))
+                .or_else(|| newest_in(None))
                 .unwrap_or(Scope::Master)
         };
+
+        let tabs_to_open: Vec<TabKey> = if !restored_tabs.is_empty() {
+            restored_tabs
+        } else {
+            let mut defaults = vec![TabKey::Editor(Scope::Master)];
+            if initial_job_scope != Scope::Master {
+                defaults.push(TabKey::Editor(initial_job_scope.clone()));
+            }
+            defaults.push(TabKey::Preview(PreviewTarget::Resume(
+                initial_job_scope.clone(),
+            )));
+            defaults
+        };
+
+        let initial_focus_scope = restored_active_tab
+            .as_ref()
+            .and_then(TabKey::focus_scope)
+            .or_else(|| tabs_to_open.iter().find_map(TabKey::focus_scope))
+            .unwrap_or_else(|| initial_job_scope.clone());
+
+        if let Scope::Job {
+            ref pulse,
+            ref handle,
+        } = initial_focus_scope
+        {
+            explorer.update(cx, |e, cx| {
+                e.set_active_job(Some((pulse.clone(), handle.clone())), cx);
+            });
+        }
 
         let weak_self_outline = cx.entity().downgrade();
         let outline = cx.new(|cx| {
             OutlinePanel::new(
                 state.clone(),
-                initial_job_scope.clone(),
+                initial_focus_scope.clone(),
                 move |jump, window, cx| {
                     let _ = weak_self_outline.update(cx, |this, cx| {
                         this.handle_outline_jump(jump, window, cx);
@@ -165,100 +359,204 @@ impl WorkbenchView {
 
         let mut focus_subs: Vec<Subscription> = Vec::new();
         let mut open_tabs = HashMap::new();
-        let weak_self_master_prev = cx.entity().downgrade();
-        let master_ed = cx.new(|cx| {
-            DocumentEditorPanel::new(state.clone(), Scope::Master, window, cx).with_on_open_preview(
-                move |target, window, cx| {
-                    let _ = weak_self_master_prev.update(cx, |this, cx| {
-                        this.handle_explorer_action(
-                            ExplorerAction::OpenPreview(target),
-                            window,
-                            cx,
-                        );
-                    });
-                },
-            )
-        });
-        focus_subs.push(cx.on_focus_in(
-            &Focusable::focus_handle(&master_ed, cx),
-            window,
-            |this, _, cx| {
-                this.set_outline_scope(Scope::Master, cx);
-            },
-        ));
-        open_tabs.insert(
-            TabKey::Editor(Scope::Master),
-            PanelId::from(master_ed.entity_id()),
-        );
-
+        let mut tab_order: Vec<TabKey> = Vec::new();
         let mut editor_entities: HashMap<Scope, WeakEntity<DocumentEditorPanel>> = HashMap::new();
-        editor_entities.insert(Scope::Master, master_ed.downgrade());
-
-        let mut left_tabs = DockLayout::tabs().panel_view(Arc::new(PanelHandle::new(master_ed)), cx);
-        if initial_job_scope != Scope::Master {
-            let weak_self_job_prev = cx.entity().downgrade();
-            let job_ed = cx.new(|cx| {
-                DocumentEditorPanel::new(state.clone(), initial_job_scope.clone(), window, cx)
-                    .with_on_open_preview(move |target, window, cx| {
-                        let _ = weak_self_job_prev.update(cx, |this, cx| {
-                            this.handle_explorer_action(
-                                ExplorerAction::OpenPreview(target),
-                                window,
-                                cx,
-                            );
-                        });
-                    })
-            });
-            let scope_for_focus = initial_job_scope.clone();
-            focus_subs.push(cx.on_focus_in(
-                &Focusable::focus_handle(&job_ed, cx),
-                window,
-                move |this, _, cx| {
-                    this.set_outline_scope(scope_for_focus.clone(), cx);
-                },
-            ));
-            open_tabs.insert(
-                TabKey::Editor(initial_job_scope.clone()),
-                PanelId::from(job_ed.entity_id()),
-            );
-            editor_entities.insert(initial_job_scope.clone(), job_ed.downgrade());
-            left_tabs = left_tabs.panel_view(Arc::new(PanelHandle::new(job_ed)), cx);
-        }
-
-        let initial_preview_target = PreviewTarget::Resume(initial_job_scope.clone());
-        let preview = cx.new(|cx| {
-            PdfPreviewPanel::new(
-                state.clone(),
-                initial_preview_target.clone(),
-                window,
-                cx,
-            )
-        });
-        let scope_for_prev_focus = initial_job_scope.clone();
-        focus_subs.push(cx.on_focus_in(
-            &Focusable::focus_handle(&preview, cx),
-            window,
-            move |this, _, cx| {
-                this.set_outline_scope(scope_for_prev_focus.clone(), cx);
-            },
-        ));
         let mut preview_entities: HashMap<PreviewTarget, WeakEntity<PdfPreviewPanel>> =
             HashMap::new();
-        preview_entities.insert(initial_preview_target.clone(), preview.downgrade());
-        open_tabs.insert(
-            TabKey::Preview(initial_preview_target),
-            PanelId::from(preview.entity_id()),
-        );
-        let right_tabs = DockLayout::tabs().panel_view(Arc::new(PanelHandle::new(preview)), cx);
-        let center_layout = DockLayout::h_split()
-            .child(left_tabs, None)
-            .child(right_tabs, None);
+        let mut left_panels: Vec<Arc<dyn BasePanelView>> = Vec::new();
+        let mut right_panels: Vec<Arc<dyn BasePanelView>> = Vec::new();
+
+        for key in tabs_to_open {
+            let key_for_focus = key.clone();
+            let focus_scope = key.focus_scope();
+            let st = state.clone();
+            let (panel_id, panel_handle, fh): (PanelId, Arc<dyn BasePanelView>, FocusHandle) =
+                match key.clone() {
+                    TabKey::Editor(scope) => {
+                        let weak_prev = cx.entity().downgrade();
+                        let panel = cx.new(|cx| {
+                            DocumentEditorPanel::new(st, scope.clone(), window, cx)
+                                .with_on_open_preview(move |target, window, cx| {
+                                    let _ = weak_prev.update(cx, |this, cx| {
+                                        this.handle_explorer_action(
+                                            ExplorerAction::OpenPreview(target),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                })
+                        });
+                        editor_entities.insert(scope, panel.downgrade());
+                        let fh = Focusable::focus_handle(&panel, cx);
+                        (
+                            PanelId::from(panel.entity_id()),
+                            Arc::new(PanelHandle::new(panel)),
+                            fh,
+                        )
+                    }
+                    TabKey::Preview(target) => {
+                        let panel = cx.new(|cx| {
+                            PdfPreviewPanel::new(st, target.clone(), window, cx)
+                        });
+                        preview_entities.insert(target, panel.downgrade());
+                        let fh = Focusable::focus_handle(&panel, cx);
+                        (
+                            PanelId::from(panel.entity_id()),
+                            Arc::new(PanelHandle::new(panel)),
+                            fh,
+                        )
+                    }
+                    TabKey::Letter { pulse, handle } => {
+                        let weak_prev = cx.entity().downgrade();
+                        let panel = cx.new(|cx| {
+                            CoverLetterPanel::new(st, pulse, handle, window, cx)
+                                .with_on_open_preview(move |target, window, cx| {
+                                    let _ = weak_prev.update(cx, |this, cx| {
+                                        this.handle_explorer_action(
+                                            ExplorerAction::OpenPreview(target),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                })
+                        });
+                        let fh = Focusable::focus_handle(&panel, cx);
+                        (
+                            PanelId::from(panel.entity_id()),
+                            Arc::new(PanelHandle::new(panel)),
+                            fh,
+                        )
+                    }
+                    TabKey::Additional { pulse, handle } => {
+                        let weak_prev = cx.entity().downgrade();
+                        let panel = cx.new(|cx| {
+                            AdditionalMaterialsPanel::new(st, pulse, handle, window, cx)
+                                .with_on_open_preview(move |target, window, cx| {
+                                    let _ = weak_prev.update(cx, |this, cx| {
+                                        this.handle_explorer_action(
+                                            ExplorerAction::OpenPreview(target),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                })
+                        });
+                        let fh = Focusable::focus_handle(&panel, cx);
+                        (
+                            PanelId::from(panel.entity_id()),
+                            Arc::new(PanelHandle::new(panel)),
+                            fh,
+                        )
+                    }
+                    TabKey::Jd { pulse, handle } => {
+                        let panel = cx.new(|cx| JdPanel::new(st, pulse, handle, window, cx));
+                        let fh = Focusable::focus_handle(&panel, cx);
+                        (
+                            PanelId::from(panel.entity_id()),
+                            Arc::new(PanelHandle::new(panel)),
+                            fh,
+                        )
+                    }
+                    TabKey::History { pulse, handle } => {
+                        let weak_self = cx.entity().downgrade();
+                        let panel = cx.new(|cx| {
+                            HistoryPanel::new(
+                                st,
+                                pulse,
+                                handle,
+                                move |target, window, cx| {
+                                    let _ = weak_self.update(cx, |this, cx| {
+                                        this.handle_explorer_action(
+                                            ExplorerAction::OpenPreview(target),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                },
+                                cx,
+                            )
+                        });
+                        let fh = Focusable::focus_handle(&panel, cx);
+                        (
+                            PanelId::from(panel.entity_id()),
+                            Arc::new(PanelHandle::new(panel)),
+                            fh,
+                        )
+                    }
+                };
+
+            focus_subs.push(cx.on_focus_in(&fh, window, move |this, _, cx| {
+                this.last_focused_tab = Some(key_for_focus.clone());
+                if let Some(ref sc) = focus_scope {
+                    this.set_outline_scope(sc.clone(), cx);
+                }
+            }));
+
+            open_tabs.insert(key.clone(), panel_id);
+            tab_order.push(key.clone());
+            if key.is_preview() {
+                right_panels.push(panel_handle);
+            } else {
+                left_panels.push(panel_handle);
+            }
+        }
+
+        let center_layout = match (left_panels.is_empty(), right_panels.is_empty()) {
+            (false, false) => {
+                let mut left_tabs = DockLayout::tabs();
+                for p in left_panels {
+                    left_tabs = left_tabs.panel_view(p, cx);
+                }
+                let mut right_tabs = DockLayout::tabs();
+                for p in right_panels {
+                    right_tabs = right_tabs.panel_view(p, cx);
+                }
+                DockLayout::h_split()
+                    .child(left_tabs, None)
+                    .child(right_tabs, None)
+            }
+            (false, true) => {
+                let mut left_tabs = DockLayout::tabs();
+                for p in left_panels {
+                    left_tabs = left_tabs.panel_view(p, cx);
+                }
+                left_tabs
+            }
+            (true, false) => {
+                let mut right_tabs = DockLayout::tabs();
+                for p in right_panels {
+                    right_tabs = right_tabs.panel_view(p, cx);
+                }
+                right_tabs
+            }
+            (true, true) => DockLayout::tabs(),
+        };
+
+        let restore_select_id = restored_active_tab
+            .as_ref()
+            .and_then(|k| open_tabs.get(k).copied());
 
         dock_area.update(cx, |area, cx| {
             area.set_dock(DockPlacement::Left, left_layout, window, cx);
             area.set_dock_size(DockPlacement::Left, px(260.0), window, cx);
             area.set_center(center_layout, window, cx);
+            if let Some(pid) = restore_select_id {
+                area.select_panel(pid, window, cx);
+            }
         });
+
+        // Save open tabs and active pulse whenever the window closes or the app quits.
+        let weak_close = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = weak_close.update(cx, |this, cx| {
+                this.save_session(cx);
+            });
+            true
+        });
+        focus_subs.push(cx.on_app_quit(|this, cx| {
+            this.save_session(cx);
+            async {}
+        }));
 
         // Lightweight background poll so external `resume-tailor mcp` tool calls refresh GPUI live.
         let state_poll = state.clone();
@@ -306,12 +604,16 @@ impl WorkbenchView {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
 
+        let last_focused_tab = restored_active_tab.or_else(|| tab_order.first().cloned());
+
         Self {
             focus_handle,
             state,
             active_tab,
             dock_area,
             open_tabs,
+            tab_order,
+            last_focused_tab,
             editor_entities,
             preview_entities,
             explorer,
@@ -324,6 +626,7 @@ impl WorkbenchView {
             mcp_connected,
             http_display,
             workspace_display: workspace_dir.display().to_string(),
+            workspace_dir,
             last_seen_version: 1,
             last_seen_mcp_seq: 0,
             last_mcp_active: false,
@@ -332,6 +635,43 @@ impl WorkbenchView {
             search_dialog: None,
             last_search_query: String::new(),
         }
+    }
+
+    fn save_session(&mut self, cx: &App) {
+        let dock = self.dock_area.read(cx);
+        let mut live_keys: Vec<TabKey> = Vec::new();
+        let mut saved_tabs: Vec<SavedTab> = Vec::new();
+        for key in &self.tab_order {
+            if let Some(&pid) = self.open_tabs.get(key) {
+                if dock.panel(pid).is_some() {
+                    live_keys.push(key.clone());
+                    if let Some(st) = key.to_saved() {
+                        saved_tabs.push(st);
+                    }
+                }
+            }
+        }
+        self.tab_order = live_keys;
+        self.open_tabs.retain(|_, pid| dock.panel(*pid).is_some());
+
+        let active_pulse = match &self.active_tab {
+            WorkbenchTab::Pulse(p) => Some(p.clone()),
+            _ => self.explorer.read(cx).active_pulse().map(ToString::to_string),
+        };
+        let active_tab = self
+            .last_focused_tab
+            .as_ref()
+            .filter(|k| self.open_tabs.contains_key(*k))
+            .and_then(TabKey::to_saved);
+
+        let _ = config::save_workspace_session(
+            &self.workspace_dir,
+            WorkspaceSession {
+                active_pulse,
+                open_tabs: saved_tabs,
+                active_tab,
+            },
+        );
     }
 
     fn select_pulse(&mut self, pulse: String, cx: &mut Context<Self>) {
@@ -361,6 +701,7 @@ impl WorkbenchView {
                 return;
             };
             let dir_display = dir.display().to_string();
+            let dir_for_session = dir.clone();
             let store = resume_tailor_store::WorkspaceStore::new(dir);
             let loaded = cx
                 .background_executor()
@@ -370,7 +711,12 @@ impl WorkbenchView {
             let _ = this.update(cx, |view, cx| {
                 match loaded {
                     Ok((store, ws)) => {
-                        let first_pulse = ws.pulses.keys().next().cloned();
+                        view.save_session(cx);
+                        let saved = config::get_workspace_session(&dir_for_session);
+                        let first_pulse = saved
+                            .active_pulse
+                            .filter(|p| ws.pulses.contains_key(p))
+                            .or_else(|| ws.pulses.keys().next().cloned());
                         {
                             let mut guard = state.lock().unwrap();
                             guard.store = store;
@@ -384,6 +730,7 @@ impl WorkbenchView {
                                 error: None,
                             });
                         }
+                        view.workspace_dir = dir_for_session;
                         view.workspace_display = dir_display;
                         if let Some(p) = first_pulse {
                             view.select_pulse(p, cx);
@@ -698,6 +1045,7 @@ impl WorkbenchView {
     ) {
         if let Some(&panel_id) = self.open_tabs.get(&key) {
             if let Some(existing) = self.dock_area.read(cx).panel(panel_id).cloned() {
+                self.last_focused_tab = Some(key);
                 self.dock_area.update(cx, |area, cx| {
                     area.select_panel(panel_id, window, cx);
                 });
@@ -706,10 +1054,15 @@ impl WorkbenchView {
                 return;
             }
             self.open_tabs.remove(&key);
+            self.tab_order.retain(|k| k != &key);
         }
 
         let (panel_id, handle) = build(window, cx);
-        self.open_tabs.insert(key, panel_id);
+        self.open_tabs.insert(key.clone(), panel_id);
+        if !self.tab_order.contains(&key) {
+            self.tab_order.push(key.clone());
+        }
+        self.last_focused_tab = Some(key);
         self.dock_area.update(cx, |area, cx| {
             area.add_panel_view(handle, DockPlacement::Center, None, window, cx);
         });
@@ -755,10 +1108,12 @@ impl WorkbenchView {
                     self.editor_entities.insert(scope_for_map.clone(), weak);
                 }
                 if let Some(fh) = created_focus {
+                    let key_for_focus = TabKey::Editor(scope_for_map.clone());
                     self._focus_subs.push(cx.on_focus_in(
                         &fh,
                         window,
                         move |this, _, cx| {
+                            this.last_focused_tab = Some(key_for_focus.clone());
                             this.set_outline_scope(scope_for_map.clone(), cx);
                         },
                     ));
@@ -788,14 +1143,18 @@ impl WorkbenchView {
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
                 });
                 if let Some(weak) = created_weak {
-                    self.preview_entities.insert(target_for_map, weak);
+                    self.preview_entities.insert(target_for_map.clone(), weak);
                 }
-                if let (Some(fh), Some(sc)) = (created_focus, focus_scope) {
+                if let Some(fh) = created_focus {
+                    let key_for_focus = TabKey::Preview(target_for_map);
                     self._focus_subs.push(cx.on_focus_in(
                         &fh,
                         window,
                         move |this, _, cx| {
-                            this.set_outline_scope(sc.clone(), cx);
+                            this.last_focused_tab = Some(key_for_focus.clone());
+                            if let Some(ref sc) = focus_scope {
+                                this.set_outline_scope(sc.clone(), cx);
+                            }
                         },
                     ));
                 }
@@ -814,6 +1173,7 @@ impl WorkbenchView {
                     pulse: pulse.clone(),
                     handle: job_handle.clone(),
                 };
+                let key_for_focus = key.clone();
                 let mut created_focus: Option<FocusHandle> = None;
                 let weak_self_let_prev = cx.entity().downgrade();
                 self.open_or_focus_tab(key, window, cx, |window, cx| {
@@ -837,6 +1197,7 @@ impl WorkbenchView {
                         &fh,
                         window,
                         move |this, _, cx| {
+                            this.last_focused_tab = Some(key_for_focus.clone());
                             this.set_outline_scope(focus_scope.clone(), cx);
                         },
                     ));
@@ -856,6 +1217,7 @@ impl WorkbenchView {
                     pulse: pulse.clone(),
                     handle: job_handle.clone(),
                 };
+                let key_for_focus = key.clone();
                 let mut created_focus: Option<FocusHandle> = None;
                 let weak_self_add_prev = cx.entity().downgrade();
                 self.open_or_focus_tab(key, window, cx, |window, cx| {
@@ -879,6 +1241,7 @@ impl WorkbenchView {
                         &fh,
                         window,
                         move |this, _, cx| {
+                            this.last_focused_tab = Some(key_for_focus.clone());
                             this.set_outline_scope(focus_scope.clone(), cx);
                         },
                     ));
@@ -889,14 +1252,32 @@ impl WorkbenchView {
                 handle: job_handle,
             } => {
                 self.select_pulse(pulse.clone(), cx);
+                let focus_scope = Scope::Job {
+                    pulse: pulse.clone(),
+                    handle: job_handle.clone(),
+                };
+                self.set_outline_scope(focus_scope.clone(), cx);
                 let key = TabKey::Jd {
                     pulse: pulse.clone(),
                     handle: job_handle.clone(),
                 };
+                let key_for_focus = key.clone();
+                let mut created_focus: Option<FocusHandle> = None;
                 self.open_or_focus_tab(key, window, cx, |window, cx| {
                     let panel = cx.new(|cx| JdPanel::new(st, pulse, job_handle, window, cx));
+                    created_focus = Some(Focusable::focus_handle(&panel, cx));
                     (PanelId::from(panel.entity_id()), Arc::new(PanelHandle::new(panel)))
                 });
+                if let Some(fh) = created_focus {
+                    self._focus_subs.push(cx.on_focus_in(
+                        &fh,
+                        window,
+                        move |this, _, cx| {
+                            this.last_focused_tab = Some(key_for_focus.clone());
+                            this.set_outline_scope(focus_scope.clone(), cx);
+                        },
+                    ));
+                }
             }
             ExplorerAction::OpenHistory {
                 pulse,
@@ -1457,7 +1838,8 @@ impl Render for WorkbenchView {
                 this.active_tab = WorkbenchTab::Templates;
                 cx.notify();
             }))
-            .on_action(cx.listener(|_, _: &CloseWindow, window, _| {
+            .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
+                this.save_session(cx);
                 window.remove_window();
             }))
             .on_action(cx.listener(|_, _: &Minimize, window, _| {

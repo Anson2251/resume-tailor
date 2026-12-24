@@ -150,7 +150,7 @@ impl JdPanel {
             .get_mut(&(self.pulse.clone(), self.handle.clone()))
         {
             mutate(j);
-            j.revision += 1;
+            j.touch();
             let cloned = j.clone();
             let _ = guard.store.save_job(&self.pulse, &cloned);
             guard.version += 1;

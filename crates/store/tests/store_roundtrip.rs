@@ -465,3 +465,44 @@ fn additional_materials_roundtrips_and_is_excluded_from_attachments() {
     assert_eq!(loaded_job.additional.heading, "Design Portfolio");
     assert_eq!(loaded_job.additional.body, "= Selected Work\n- Item A\n- Item B\n");
 }
+
+#[test]
+fn job_timestamps_roundtrip_and_legacy_jobs_fall_back_to_file_mtime() {
+    let dir = TempDir::new().unwrap();
+    let store = WorkspaceStore::new(dir.path());
+    store.init().unwrap();
+
+    store.save_pulse(&Pulse::new("Cycle 1")).unwrap();
+
+    let t1 = Utc.with_ymd_and_hms(2026, 1, 10, 12, 0, 0).unwrap();
+    let t2 = Utc.with_ymd_and_hms(2026, 6, 15, 18, 30, 0).unwrap();
+
+    let mut older = Job::new("older-job", Posting::default());
+    older.created_at = Some(t1);
+    older.updated_at = Some(t1);
+    store.save_job("Cycle 1", &older).unwrap();
+
+    let mut newer = Job::new("newer-job", Posting::default());
+    newer.created_at = Some(t1);
+    newer.updated_at = Some(t2);
+    store.save_job("Cycle 1", &newer).unwrap();
+
+    // Legacy job.toml without created_at / updated_at fields.
+    let mut legacy = Job::new("legacy-job", Posting::default());
+    legacy.created_at = None;
+    legacy.updated_at = None;
+    store.save_job("Cycle 1", &legacy).unwrap();
+
+    let loaded = store.load_workspace().unwrap();
+    let l_older = &loaded.jobs[&("Cycle 1".into(), "older-job".into())];
+    let l_newer = &loaded.jobs[&("Cycle 1".into(), "newer-job".into())];
+    let l_legacy = &loaded.jobs[&("Cycle 1".into(), "legacy-job".into())];
+
+    assert_eq!(l_older.updated_at, Some(t1));
+    assert_eq!(l_newer.updated_at, Some(t2));
+    assert!(l_newer.sort_timestamp() > l_older.sort_timestamp());
+    assert!(
+        l_legacy.updated_at.is_some(),
+        "legacy job without TOML timestamp should infer mtime from disk"
+    );
+}

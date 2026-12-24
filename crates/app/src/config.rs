@@ -1,4 +1,6 @@
+use resume_tailor_core::Scope;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{OnceLock, RwLock};
@@ -16,11 +18,39 @@ pub enum RevealExportedPdf {
     Never,
 }
 
+/// Serializable representation of an open workbench center tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SavedTab {
+    ResumeEditor { scope: Scope },
+    ResumePreview { scope: Scope },
+    LetterEditor { pulse: String, handle: String },
+    LetterPreview { pulse: String, handle: String },
+    AdditionalEditor { pulse: String, handle: String },
+    AdditionalPreview { pulse: String, handle: String },
+    Jd { pulse: String, handle: String },
+    History { pulse: String, handle: String },
+    PdfFile { path: PathBuf },
+}
+
+/// Per-workspace UI session persisted on close and restored on startup.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSession {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_pulse: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_tabs: Vec<SavedTab>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_tab: Option<SavedTab>,
+}
+
 /// Application-wide persistent preferences stored in `<app_data_dir>/config.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default)]
     pub reveal_exported_pdf: RevealExportedPdf,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sessions: BTreeMap<String, WorkspaceSession>,
 }
 
 static CONFIG: OnceLock<RwLock<AppConfig>> = OnceLock::new();
@@ -47,6 +77,31 @@ pub fn update(f: impl FnOnce(&mut AppConfig)) -> Result<(), String> {
         guard.clone()
     };
     save_to_disk(&config_path(), &snapshot)
+}
+
+/// Stable map key for a workspace directory.
+pub fn workspace_session_key(dir: &Path) -> String {
+    std::fs::canonicalize(dir)
+        .unwrap_or_else(|_| dir.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Load the last saved session for `workspace_dir` (empty default if none).
+pub fn get_workspace_session(workspace_dir: &Path) -> WorkspaceSession {
+    let key = workspace_session_key(workspace_dir);
+    get().sessions.get(&key).cloned().unwrap_or_default()
+}
+
+/// Persist the session for `workspace_dir` to `<app_data_dir>/config.toml`.
+pub fn save_workspace_session(
+    workspace_dir: &Path,
+    session: WorkspaceSession,
+) -> Result<(), String> {
+    let key = workspace_session_key(workspace_dir);
+    update(|cfg| {
+        cfg.sessions.insert(key, session);
+    })
 }
 
 /// Per-OS application data directory for Resume Tailor:
@@ -164,12 +219,41 @@ mod tests {
 
         let updated = AppConfig {
             reveal_exported_pdf: RevealExportedPdf::Always,
+            sessions: BTreeMap::from([(
+                "/tmp/my-workspace".to_string(),
+                WorkspaceSession {
+                    active_pulse: Some("Cycle 2".to_string()),
+                    open_tabs: vec![
+                        SavedTab::ResumeEditor {
+                            scope: Scope::Job {
+                                pulse: "Cycle 2".into(),
+                                handle: "acme".into(),
+                            },
+                        },
+                        SavedTab::AdditionalEditor {
+                            pulse: "Cycle 2".into(),
+                            handle: "acme".into(),
+                        },
+                        SavedTab::ResumePreview {
+                            scope: Scope::Job {
+                                pulse: "Cycle 2".into(),
+                                handle: "acme".into(),
+                            },
+                        },
+                    ],
+                    active_tab: Some(SavedTab::AdditionalEditor {
+                        pulse: "Cycle 2".into(),
+                        handle: "acme".into(),
+                    }),
+                },
+            )]),
         };
         save_to_disk(&path, &updated).unwrap();
         assert_eq!(load_from_disk(&path), updated);
 
         let never = AppConfig {
             reveal_exported_pdf: RevealExportedPdf::Never,
+            sessions: BTreeMap::new(),
         };
         save_to_disk(&path, &never).unwrap();
         assert_eq!(load_from_disk(&path), never);

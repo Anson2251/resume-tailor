@@ -513,6 +513,10 @@ pub struct Job {
     pub additional: AdditionalMaterials,
     #[serde(default)]
     pub snapshots: Vec<Snapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<DateTime<Utc>>,
 }
 
 impl Job {
@@ -527,6 +531,7 @@ impl Job {
         } else {
             handle.clone()
         };
+        let now = Utc::now();
 
         Self {
             schema_version: SCHEMA_VERSION,
@@ -543,7 +548,26 @@ impl Job {
             letter: Letter::default(),
             additional: AdditionalMaterials::default(),
             snapshots: Vec::new(),
+            created_at: Some(now),
+            updated_at: Some(now),
         }
+    }
+
+    /// Bump revision and record the current UTC timestamp as `updated_at`.
+    pub fn touch(&mut self) {
+        let now = Utc::now();
+        self.revision += 1;
+        if self.created_at.is_none() {
+            self.created_at = Some(now);
+        }
+        self.updated_at = Some(now);
+    }
+
+    /// Effective timestamp used to sort jobs newest-first.
+    pub fn sort_timestamp(&self) -> DateTime<Utc> {
+        self.updated_at
+            .or(self.created_at)
+            .unwrap_or(DateTime::<Utc>::UNIX_EPOCH)
     }
 }
 

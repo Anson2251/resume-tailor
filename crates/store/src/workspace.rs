@@ -68,6 +68,10 @@ struct JobFile {
     letter: LetterMeta,
     #[serde(default)]
     additional: AdditionalMeta,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    created_at: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,6 +125,8 @@ impl JobFile {
             additional: AdditionalMeta {
                 heading: job.additional.heading.clone(),
             },
+            created_at: job.created_at,
+            updated_at: job.updated_at,
         }
     }
 
@@ -131,7 +137,11 @@ impl JobFile {
         letter_body: String,
         additional_body: String,
         snapshots: Vec<Snapshot>,
+        fallback_created_at: Option<DateTime<Utc>>,
+        fallback_updated_at: Option<DateTime<Utc>>,
     ) -> Job {
+        let updated_at = self.updated_at.or(fallback_updated_at);
+        let created_at = self.created_at.or(fallback_created_at).or(updated_at);
         Job {
             schema_version: self.schema_version,
             id: self.id,
@@ -156,6 +166,8 @@ impl JobFile {
                 body: additional_body,
             },
             snapshots,
+            created_at,
+            updated_at,
         }
     }
 }
@@ -518,7 +530,8 @@ impl WorkspaceStore {
     }
 
     fn load_job_dir(&self, dir: &Path, handle: String) -> Result<Job, StoreError> {
-        let job_file: JobFile = read_toml(&dir.join(JOB_FILE))?;
+        let job_toml = dir.join(JOB_FILE);
+        let job_file: JobFile = read_toml(&job_toml)?;
         let jd = read_optional_string(&dir.join(JD_FILE))?;
         let letter_path = dir.join(LETTER_FILE);
         let letter_body = if letter_path.exists() {
@@ -528,7 +541,33 @@ impl WorkspaceStore {
         };
         let additional_body = read_optional_string(&dir.join(ADDITIONAL_FILE))?;
         let snapshots = load_snapshots(&dir.join(SNAPSHOTS_DIR))?;
-        Ok(job_file.into_job(handle, jd, letter_body, additional_body, snapshots))
+
+        let fallback_updated_at = [
+            job_toml.clone(),
+            dir.join(JD_FILE),
+            letter_path,
+            dir.join(LEGACY_LETTER_FILE),
+            dir.join(ADDITIONAL_FILE),
+            dir.to_path_buf(),
+        ]
+        .iter()
+        .filter_map(|p| fs::metadata(p).ok()?.modified().ok())
+        .map(DateTime::<Utc>::from)
+        .max();
+        let fallback_created_at = fs::metadata(&job_toml)
+            .ok()
+            .and_then(|m| m.created().ok())
+            .map(DateTime::<Utc>::from);
+
+        Ok(job_file.into_job(
+            handle,
+            jd,
+            letter_body,
+            additional_body,
+            snapshots,
+            fallback_created_at,
+            fallback_updated_at,
+        ))
     }
 }
 
