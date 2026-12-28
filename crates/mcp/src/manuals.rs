@@ -1,3 +1,4 @@
+use rmcp::model::{Resource, Skill, SkillFrontmatter, SkillResource, SkillResources};
 use std::sync::OnceLock;
 
 /// A bundled Resume Tailor guidance manual (parsed from Markdown with YAML frontmatter).
@@ -6,7 +7,37 @@ pub struct Manual {
     pub name: String,
     pub description: String,
     pub body: String,
+    /// Full normalized Markdown document including YAML frontmatter (served as `SKILL.md`).
+    pub raw: String,
     pub chars: usize,
+}
+
+impl Manual {
+    /// Canonical SEP-2640 resource URI for this skill's `SKILL.md`.
+    pub fn skill_uri(&self) -> String {
+        format!("skill://{}/SKILL.md", self.name)
+    }
+
+    /// Build a validated SEP-2640 [`Skill`] manifest with SHA-256 digest and byte size.
+    pub fn to_skill(&self) -> Skill {
+        let uri = self.skill_uri();
+        let file = SkillResource::from_bytes(uri.clone(), self.raw.as_bytes());
+        Skill::new(
+            uri,
+            SkillFrontmatter::new(self.name.clone(), self.description.clone()),
+            SkillResources::Files(vec![file]),
+        )
+    }
+
+    /// Build the MCP [`Resource`] entry corresponding to this skill's `SKILL.md`.
+    pub fn to_resource(&self) -> Resource {
+        let mut res = Resource::new(self.skill_uri(), self.name.clone());
+        res.title = Some(self.name.clone());
+        res.description = Some(self.description.clone());
+        res.mime_type = Some("text/markdown".to_string());
+        res.size = Some(self.raw.len() as u64);
+        res
+    }
 }
 
 const RAW_MANUALS: &[&str] = &[
@@ -29,6 +60,7 @@ pub fn parse_manual(raw: &str) -> Manual {
             name: String::new(),
             description: String::new(),
             body,
+            raw: normalized,
             chars,
         };
     };
@@ -40,6 +72,7 @@ pub fn parse_manual(raw: &str) -> Manual {
             name: String::new(),
             description: String::new(),
             body,
+            raw: normalized,
             chars,
         };
     };
@@ -79,6 +112,7 @@ pub fn parse_manual(raw: &str) -> Manual {
         name,
         description: desc_lines.join(" "),
         body,
+        raw: normalized,
         chars,
     }
 }
@@ -96,6 +130,12 @@ pub fn get_manual(name: &str) -> Option<&'static Manual> {
         return None;
     }
     manuals().iter().find(|m| m.name == clean)
+}
+
+/// Lookup a bundled manual by its SEP-2640 `skill://<name>/SKILL.md` URI.
+pub fn get_manual_by_skill_uri(uri: &str) -> Option<&'static Manual> {
+    let clean = uri.trim();
+    manuals().iter().find(|m| m.skill_uri() == clean)
 }
 
 /// Compact `name: description` bullet list suitable for MCP server instructions.
@@ -167,5 +207,24 @@ mod tests {
         for m in manuals() {
             assert!(idx.contains(&format!("- {}: ", m.name)));
         }
+    }
+
+    #[test]
+    fn all_bundled_manuals_convert_to_valid_sep_2640_skills() {
+        for m in manuals() {
+            let skill = m.to_skill();
+            assert_eq!(skill.uri, format!("skill://{}/SKILL.md", m.name));
+            skill
+                .validate()
+                .unwrap_or_else(|e| panic!("invalid skill {}: {e:?}", m.name));
+            assert_eq!(
+                get_manual_by_skill_uri(&skill.uri).map(|x| x.name.as_str()),
+                Some(m.name.as_str())
+            );
+            let res = m.to_resource();
+            assert_eq!(res.uri, skill.uri);
+            assert_eq!(res.mime_type.as_deref(), Some("text/markdown"));
+        }
+        assert!(get_manual_by_skill_uri("skill://nonexistent/SKILL.md").is_none());
     }
 }

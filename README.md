@@ -37,7 +37,9 @@ The renderer bundles static open-source fonts across sans-serif (`Libertinus San
 
 ### Job descriptions, cover letters, additional materials, and snapshots
 
-Each job has a JD tab for editing posting metadata (company, role, posting ID, URL) and the job description text (`jd.md`). You can also import a JD PDF to extract its text with MuPDF and copy the PDF into the job folder.
+Each job has a JD tab for editing posting metadata (company, role, posting ID, URL) and the job description text (`jd.md`), with a **Preview | Edit** toggle (rendered as selectable Markdown), a collapsible **Details** form for side-by-side reading, and PDF import to extract text with MuPDF and copy the PDF into the job folder. Updating a job's company or role keeps its display name synced across headers, lists, and cards.
+
+In the **Pulses** view, you can switch between **List** and **Board** (Kanban) modes to track jobs across `Draft`, `Applied`, `Interviewing`, `Offer`, `Rejected`, and `Withdrawn`, hide or show closed columns, select multiple cards with checkboxes to drag-and-drop or bulk-move via right-click menu, and inspect a **Job Brief** confirmation dialog (with a scrollable Markdown JD preview and quick links) before opening a job.
 
 Cover letters (`letter.md`) have their own editor and live preview.
 
@@ -57,7 +59,7 @@ Legacy `.zip` and `.json` workspace archives can also be imported from the File 
 
 ### MCP integration
 
-While the app is open, it exposes workspace tools over two MCP transports so external AI assistants can read your master resume and JD, tailor entries, edit cover letters and additional materials (`get_additional` / `set_additional`), adjust section layout, and inspect rendered page previews (`render_preview` and `export_pdf` support `resume`, `letter`, and `additional`):
+While the app is open, it exposes workspace tools over two MCP transports so external AI assistants can read your master resume and JD, tailor entries, edit cover letters and additional materials (`set_letter` / `patch_letter`, `get_additional` / `set_additional` / `patch_additional`), adjust section layout, and inspect rendered page previews (`render_preview` and `export_pdf` support `resume`, `letter`, and `additional`):
 
 - Local IPC socket bridged via stdio (`resume-tailor mcp`)
 - Embedded Streamable HTTP server (enabled by default; configure with `--mcp-http <addr>` and `--mcp-http-path <path>`, or disable with `--no-mcp-http`)
