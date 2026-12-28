@@ -1636,11 +1636,15 @@ impl Render for WorkbenchView {
                     .cursor_pointer()
                     .when(active, |d| {
                         d.bg(theme.list_active)
-                            .border_l_2()
-                            .border_color(theme.primary)
+                            .border_1()
+                            .border_color(theme.list_active_border)
                             .text_color(theme.foreground)
                     })
-                    .when(!active, |d| d.text_color(theme.muted_foreground))
+                    .when(!active, |d| {
+                        d.border_1()
+                            .border_color(theme.transparent)
+                            .text_color(theme.muted_foreground)
+                    })
                     .child(fluent_icon(FluentIcon::Document, icon_color))
                     .child(
                         div()
@@ -1719,11 +1723,15 @@ impl Render for WorkbenchView {
                     .cursor_pointer()
                     .when(active, |d| {
                         d.bg(theme.list_active)
-                            .border_l_2()
-                            .border_color(theme.primary)
+                            .border_1()
+                            .border_color(theme.list_active_border)
                             .text_color(theme.foreground)
                     })
-                    .when(!active, |d| d.text_color(theme.muted_foreground))
+                    .when(!active, |d| {
+                        d.border_1()
+                            .border_color(theme.transparent)
+                            .text_color(theme.muted_foreground)
+                    })
                     .child(fluent_icon(icon, icon_color))
                     .child(div().text_xs().child(label))
                     .on_click(cx.listener(move |this, _, _, cx| {

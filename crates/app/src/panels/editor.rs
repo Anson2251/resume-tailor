@@ -660,6 +660,47 @@ impl Render for DocumentEditorPanel {
         let scope_status = self.scope.clone();
 
         // Top action bar
+        let (header_title, header_meta) = match &self.scope {
+            Scope::Master => (
+                self.title_label.clone(),
+                format!(
+                    "Template: {} ({:?}) · Paper: {:?}",
+                    eff.style.template.value, eff.style.template.source, eff.style.paper.value
+                ),
+            ),
+            Scope::Pulse { .. } => (
+                self.title_label.clone(),
+                format!(
+                    "Template: {} ({:?}) · Paper: {:?}",
+                    eff.style.template.value, eff.style.template.source, eff.style.paper.value
+                ),
+            ),
+            Scope::Job { pulse, handle } => {
+                let job_display = {
+                    let guard = self.state.lock().unwrap();
+                    guard
+                        .workspace
+                        .jobs
+                        .get(&(pulse.clone(), handle.clone()))
+                        .map(|j| {
+                            if !j.name.is_empty() {
+                                j.name.clone()
+                            } else {
+                                handle.clone()
+                            }
+                        })
+                        .unwrap_or_else(|| handle.clone())
+                };
+                (
+                    job_display,
+                    format!(
+                        "{pulse} / {handle} · Template: {} ({:?}) · Paper: {:?}",
+                        eff.style.template.value, eff.style.template.source, eff.style.paper.value
+                    ),
+                )
+            }
+        };
+
         let mut header_bar = div()
             .w_full()
             .flex()
@@ -687,7 +728,7 @@ impl Render for DocumentEditorPanel {
                             .text_ellipsis()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
-                            .child(self.title_label.clone()),
+                            .child(header_title),
                     )
                     .child(
                         div()
@@ -696,12 +737,7 @@ impl Render for DocumentEditorPanel {
                             .text_ellipsis()
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child(format!(
-                                "Template: {} ({:?}) · Paper: {:?}",
-                                eff.style.template.value,
-                                eff.style.template.source,
-                                eff.style.paper.value
-                            )),
+                            .child(header_meta),
                     ),
             );
 

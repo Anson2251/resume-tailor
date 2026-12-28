@@ -150,7 +150,7 @@ impl CyclesPanel {
                     })
                     .border_1()
                     .border_color(if is_selected {
-                        theme.primary
+                        theme.list_active_border
                     } else {
                         theme.border
                     })

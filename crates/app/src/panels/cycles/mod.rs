@@ -143,10 +143,15 @@ impl CyclesPanel {
                     .rounded_sm()
                     .cursor_pointer()
                     .when(is_selected, |d| {
-                        d.bg(theme.list_active).text_color(theme.foreground)
+                        d.bg(theme.list_active)
+                            .border_1()
+                            .border_color(theme.list_active_border)
+                            .text_color(theme.foreground)
                     })
                     .when(!is_selected, |d| {
-                        d.text_color(theme.sidebar_foreground)
+                        d.border_1()
+                            .border_color(theme.transparent)
+                            .text_color(theme.sidebar_foreground)
                     })
                     .child(
                         div()

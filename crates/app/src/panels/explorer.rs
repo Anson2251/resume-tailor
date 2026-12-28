@@ -373,7 +373,7 @@ impl Render for ExplorerPanel {
                         .when(!is_active, |d| d.hover(|s| s.bg(theme.list_hover)))
                         .border_1()
                         .border_color(if is_active {
-                            theme.primary
+                            theme.list_active_border
                         } else {
                             theme.border
                         })

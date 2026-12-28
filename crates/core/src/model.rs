@@ -557,17 +557,28 @@ pub struct Job {
 }
 
 impl Job {
+    fn compute_name(handle: &str, posting: &Posting) -> String {
+        let company = posting.company.trim();
+        let role = posting.role.trim();
+        if !role.is_empty() && !company.is_empty() {
+            format!("{company} — {role}")
+        } else if !role.is_empty() {
+            role.to_string()
+        } else if !company.is_empty() {
+            company.to_string()
+        } else {
+            handle.to_string()
+        }
+    }
+
+    /// Recompute `self.name` from `posting.company` and `posting.role` (falling back to `handle`).
+    pub fn refresh_name(&mut self) {
+        self.name = Self::compute_name(&self.handle, &self.posting);
+    }
+
     pub fn new(handle: impl Into<String>, posting: Posting) -> Self {
         let handle = handle.into();
-        let name = if !posting.role.is_empty() && !posting.company.is_empty() {
-            format!("{} — {}", posting.company, posting.role)
-        } else if !posting.role.is_empty() {
-            posting.role.clone()
-        } else if !posting.company.is_empty() {
-            posting.company.clone()
-        } else {
-            handle.clone()
-        };
+        let name = Self::compute_name(&handle, &posting);
         let now = Utc::now();
 
         Self {

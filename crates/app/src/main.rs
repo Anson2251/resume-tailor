@@ -45,10 +45,10 @@ fn open_workbench_window(
         ..Default::default()
     };
     gpui_kit::open_window(options, cx, move |window, cx| {
-        gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+        sync_theme_monochrome_selection(window, cx);
         window
             .observe_window_appearance(|window, cx| {
-                gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+                sync_theme_monochrome_selection(window, cx);
             })
             .detach();
         cx.new(|cx| {
@@ -63,6 +63,19 @@ fn open_workbench_window(
         })
     })
     .detach();
+}
+
+/// Sync theme with OS light/dark mode and use neutral grey fill + white/black border for active items.
+fn sync_theme_monochrome_selection(window: &mut Window, cx: &mut App) {
+    gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+    let theme = gpui_kit::component::Theme::global_mut(cx);
+    if theme.mode.is_dark() {
+        theme.colors.list_active = rgb(0xffffff).alpha(0.08).into();
+        theme.colors.list_active_border = rgb(0xffffff).alpha(0.85).into();
+    } else {
+        theme.colors.list_active = rgb(0x000000).alpha(0.06).into();
+        theme.colors.list_active_border = rgb(0x000000).alpha(0.85).into();
+    }
 }
 
 fn main() {

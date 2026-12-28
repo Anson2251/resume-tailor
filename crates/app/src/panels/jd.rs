@@ -89,7 +89,10 @@ impl JdPanel {
             |this, st, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let val = st.read(cx).value().to_string();
-                    this.update_job_field(cx, |j| j.posting.company = val);
+                    this.update_job_field(cx, |j| {
+                        j.posting.company = val;
+                        j.refresh_name();
+                    });
                 }
             },
         ));
@@ -99,7 +102,10 @@ impl JdPanel {
             |this, st, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let val = st.read(cx).value().to_string();
-                    this.update_job_field(cx, |j| j.posting.role = val);
+                    this.update_job_field(cx, |j| {
+                        j.posting.role = val;
+                        j.refresh_name();
+                    });
                 }
             },
         ));
@@ -322,6 +328,19 @@ impl Render for JdPanel {
         let view_mode = self.view_mode;
         let show_metadata = self.show_metadata;
         let jd_text = self.jd_input.read(cx).value().to_string();
+        let job_name = {
+            let guard = self.state.lock().unwrap();
+            guard
+                .workspace
+                .jobs
+                .get(&(self.pulse.clone(), self.handle.clone()))
+                .map(|j| j.name.clone())
+                .filter(|n| !n.is_empty())
+        };
+        let header_title = match job_name {
+            Some(name) => format!("JD — {name}"),
+            None => format!("JD — {}/{}", self.pulse, self.handle),
+        };
 
         let field_cell = |label: &'static str, input: &Entity<InputState>| {
             div()
@@ -420,10 +439,7 @@ impl Render for JdPanel {
                             .text_ellipsis()
                             .text_sm()
                             .font_weight(FontWeight::BOLD)
-                            .child(format!(
-                                "Job Description (jd.md) — {}/{}",
-                                self.pulse, self.handle
-                            )),
+                            .child(header_title),
                     )
                     .child(
                         div()
