@@ -400,6 +400,43 @@ pub enum Status {
     Withdrawn,
 }
 
+impl Status {
+    pub const ALL: [Status; 6] = [
+        Status::Draft,
+        Status::Applied,
+        Status::Interviewing,
+        Status::Offer,
+        Status::Rejected,
+        Status::Withdrawn,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Draft => "Draft",
+            Status::Applied => "Applied",
+            Status::Interviewing => "Interviewing",
+            Status::Offer => "Offer",
+            Status::Rejected => "Rejected",
+            Status::Withdrawn => "Withdrawn",
+        }
+    }
+
+    pub fn next(self) -> Status {
+        match self {
+            Status::Draft => Status::Applied,
+            Status::Applied => Status::Interviewing,
+            Status::Interviewing => Status::Offer,
+            Status::Offer => Status::Rejected,
+            Status::Rejected => Status::Withdrawn,
+            Status::Withdrawn => Status::Draft,
+        }
+    }
+
+    pub fn is_closed(self) -> bool {
+        matches!(self, Status::Rejected | Status::Withdrawn)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recipient {
     pub name_or_title: String,

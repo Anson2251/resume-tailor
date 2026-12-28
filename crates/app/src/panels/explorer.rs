@@ -3,6 +3,7 @@ use crate::icons::{fluent_icon, FluentIcon};
 use crate::panels::dialogs::{
     open_confirm_delete_dialog, open_new_job_dialog, open_rename_file_dialog,
 };
+use crate::panels::job_ui::{jobs_for_pulse, status_color, JobSummary};
 use crate::panels::PreviewTarget;
 use crate::state::SharedAppState;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -13,7 +14,7 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use resume_tailor_core::{Action, Scope, Status};
+use resume_tailor_core::{Action, Scope};
 
 /// Emitted when the user clicks a document in the left workspace explorer.
 #[derive(Debug, Clone)]
@@ -135,18 +136,6 @@ impl Render for ExplorerPanel {
         let theme = cx.theme().clone();
         let query = self.filter_input.read(cx).value().to_lowercase();
 
-        struct JobRowInfo {
-            pulse: String,
-            handle: String,
-            company: String,
-            role: String,
-            posting_id: Option<String>,
-            status: Status,
-            snap_count: usize,
-            pdfs: Vec<std::path::PathBuf>,
-            sort_time: chrono::DateTime<chrono::Utc>,
-        }
-
         let (active_pulse, jobs) = {
             let guard = self.state.lock().unwrap();
             let active_pulse = self
@@ -156,16 +145,15 @@ impl Render for ExplorerPanel {
                 .cloned()
                 .or_else(|| guard.workspace.pulses.keys().next().cloned());
 
-            let mut jobs: Vec<JobRowInfo> = if let Some(ref ap) = active_pulse {
-                guard
-                    .workspace
-                    .jobs
-                    .iter()
-                    .filter(|((p, _), _)| p == ap)
-                    .map(|((p, h), j)| {
-                        let pdfs: Vec<std::path::PathBuf> = guard
+            let jobs: Vec<(JobSummary, Vec<std::path::PathBuf>)> = if let Some(ref ap) =
+                active_pulse
+            {
+                jobs_for_pulse(&guard.workspace, ap)
+                    .into_iter()
+                    .map(|summary| {
+                        let pdfs = guard
                             .store
-                            .list_attachments(p, h)
+                            .list_attachments(&summary.pulse, &summary.handle)
                             .unwrap_or_default()
                             .into_iter()
                             .filter(|path| {
@@ -174,27 +162,12 @@ impl Render for ExplorerPanel {
                                     .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
                             })
                             .collect();
-                        JobRowInfo {
-                            pulse: p.clone(),
-                            handle: h.clone(),
-                            company: j.posting.company.clone(),
-                            role: j.posting.role.clone(),
-                            posting_id: j.posting.posting_id.clone(),
-                            status: j.status,
-                            snap_count: j.snapshots.len(),
-                            pdfs,
-                            sort_time: j.sort_timestamp(),
-                        }
+                        (summary, pdfs)
                     })
                     .collect()
             } else {
                 Vec::new()
             };
-            jobs.sort_by(|a, b| {
-                b.sort_time
-                    .cmp(&a.sort_time)
-                    .then_with(|| a.handle.cmp(&b.handle))
-            });
             (active_pulse, jobs)
         };
 
@@ -324,9 +297,9 @@ impl Render for ExplorerPanel {
                     ),
             );
 
-            for (j_idx, job) in jobs
+            for (j_idx, (job, pdfs)) in jobs
                 .iter()
-                .filter(|j| {
+                .filter(|(j, _)| {
                     query.is_empty()
                         || j.role.to_lowercase().contains(&query)
                         || j.company.to_lowercase().contains(&query)
@@ -341,7 +314,6 @@ impl Render for ExplorerPanel {
                 let handle = &job.handle;
                 let status = job.status;
                 let snap_count = job.snap_count;
-                let pdfs = &job.pdfs;
 
                 let position_label = if job.role.trim().is_empty() {
                     handle.clone()
@@ -375,13 +347,7 @@ impl Render for ExplorerPanel {
                 let del_pulse = jp.clone();
                 let del_handle = handle.clone();
 
-                let status_color = match status {
-                    Status::Draft => theme.muted_foreground,
-                    Status::Applied => theme.primary,
-                    Status::Interviewing => theme.warning,
-                    Status::Offer => theme.success,
-                    Status::Rejected | Status::Withdrawn => theme.danger,
-                };
+                let status_color = status_color(status, &theme);
 
                 let is_active = self
                     .active_job

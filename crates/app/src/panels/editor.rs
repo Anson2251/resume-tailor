@@ -16,7 +16,7 @@ use gpui_kit::*;
 use resume_tailor_core::{
     generate_slug_id, resolve_resume, Action, BuiltinSection, ContactCustomField, CustomItem,
     Education, Experience, MovePosition, NewItem, Project, Scope, SectionId, SectionPatch,
-    SkillGroup, Status, TemplateProvenance, ValueSource, MAX_CONTACT_CUSTOM_FIELDS,
+    SkillGroup, TemplateProvenance, ValueSource, MAX_CONTACT_CUSTOM_FIELDS,
 };
 use resume_tailor_store::TemplateKind;
 use std::cell::{Cell, RefCell};
@@ -713,14 +713,7 @@ impl Render for DocumentEditorPanel {
                     .flex_shrink_0()
                     .gap_2()
                     .when_some(job_status, |d, st| {
-                        let next_st = match st {
-                            Status::Draft => Status::Applied,
-                            Status::Applied => Status::Interviewing,
-                            Status::Interviewing => Status::Offer,
-                            Status::Offer => Status::Rejected,
-                            Status::Rejected => Status::Withdrawn,
-                            Status::Withdrawn => Status::Draft,
-                        };
+                        let next_st = st.next();
                         d.child(
                             div()
                                 .id("job-status-cycle")
@@ -732,7 +725,7 @@ impl Render for DocumentEditorPanel {
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .cursor_pointer()
-                                .child(format!("{st:?}"))
+                                .child(st.label())
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Scope::Job { pulse, handle } = &scope_status {
                                         let mut guard = this.state.lock().unwrap();

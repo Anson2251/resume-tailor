@@ -5,6 +5,7 @@ pub mod editor;
 pub mod explorer;
 pub mod history;
 pub mod jd;
+pub mod job_ui;
 pub mod letter;
 pub mod notes;
 pub mod outline;
