@@ -331,6 +331,20 @@ pub fn tool_definitions() -> Vec<Value> {
             }),
         ),
         tool_def(
+            "patch_letter",
+            "Edit a job's cover letter body (letter.md) with an exact search-and-replace. Rejects the edit without modifying the file if `search` is empty, has zero matches, or matches more than once.",
+            json!({
+                "type": "object",
+                "required": ["pulse", "handle", "search", "replace"],
+                "properties": {
+                    "pulse": { "type": "string" },
+                    "handle": { "type": "string" },
+                    "search": { "type": "string", "description": "Exact existing text to replace (must match exactly once)." },
+                    "replace": { "type": "string", "description": "Replacement text (may be empty to delete the matched snippet)." }
+                }
+            }),
+        ),
+        tool_def(
             "get_additional",
             "Read a job's additional materials document (heading and raw Typst body stored in additional.typ).",
             json!({
@@ -353,6 +367,20 @@ pub fn tool_definitions() -> Vec<Value> {
                     "handle": { "type": "string" },
                     "heading": { "type": "string", "description": "Customizable document heading (e.g. 'Additional Materials', 'Portfolio')." },
                     "body": { "type": "string", "description": "Raw Typst markup body." }
+                }
+            }),
+        ),
+        tool_def(
+            "patch_additional",
+            "Edit a job's additional materials raw Typst body (additional.typ) with an exact search-and-replace. Rejects the edit without modifying the file if `search` is empty, has zero matches, or matches more than once.",
+            json!({
+                "type": "object",
+                "required": ["pulse", "handle", "search", "replace"],
+                "properties": {
+                    "pulse": { "type": "string" },
+                    "handle": { "type": "string" },
+                    "search": { "type": "string", "description": "Exact existing text to replace (must match exactly once)." },
+                    "replace": { "type": "string", "description": "Replacement text (may be empty to delete the matched snippet)." }
                 }
             }),
         ),
@@ -1140,6 +1168,28 @@ fn dispatch_tool_inner(
             Ok(json!({ "ok": true, "revision": job.revision }))
         }
 
+        "patch_letter" => {
+            let (pulse, handle) = req_job_key(args)?;
+            let search = req_str(args, "search")?;
+            let replace = req_str(args, "replace")?;
+            let job = ws
+                .jobs
+                .get_mut(&(pulse.clone(), handle.clone()))
+                .ok_or_else(|| format!("job not found: {pulse}/{handle}"))?;
+            let before_chars = job.letter.body.chars().count();
+            let next = patch_unique_text(&job.letter.body, &search, &replace)?;
+            let after_chars = next.chars().count();
+            job.letter.body = next;
+            job.touch();
+            store.save_job(&pulse, job).map_err(|e| e.to_string())?;
+            Ok(json!({
+                "ok": true,
+                "revision": job.revision,
+                "before_chars": before_chars,
+                "after_chars": after_chars,
+            }))
+        }
+
         "get_additional" => {
             let (pulse, handle) = req_job_key(args)?;
             let job = ws
@@ -1174,6 +1224,28 @@ fn dispatch_tool_inner(
             let job = &ws.jobs[&(pulse.clone(), handle.clone())];
             store.save_job(&pulse, job).map_err(|e| e.to_string())?;
             Ok(json!({ "ok": true, "revision": job.revision }))
+        }
+
+        "patch_additional" => {
+            let (pulse, handle) = req_job_key(args)?;
+            let search = req_str(args, "search")?;
+            let replace = req_str(args, "replace")?;
+            let job = ws
+                .jobs
+                .get_mut(&(pulse.clone(), handle.clone()))
+                .ok_or_else(|| format!("job not found: {pulse}/{handle}"))?;
+            let before_chars = job.additional.body.chars().count();
+            let next = patch_unique_text(&job.additional.body, &search, &replace)?;
+            let after_chars = next.chars().count();
+            job.additional.body = next;
+            job.touch();
+            store.save_job(&pulse, job).map_err(|e| e.to_string())?;
+            Ok(json!({
+                "ok": true,
+                "revision": job.revision,
+                "before_chars": before_chars,
+                "after_chars": after_chars,
+            }))
         }
 
         "finalise_job" => {
@@ -1618,6 +1690,22 @@ fn all_master_item_ids(master: &Master) -> HashSet<String> {
     set
 }
 
+/// Exact search-and-replace requiring a unique match. Rejects empty search strings,
+/// zero matches, or multiple matches without modifying the caller's text.
+fn patch_unique_text(body: &str, search: &str, replace: &str) -> Result<String, String> {
+    if search.is_empty() {
+        return Err("patch rejected: 'search' must not be empty".to_string());
+    }
+    let matches = body.matches(search).count();
+    match matches {
+        0 => Err("patch rejected: search text not found (0 matches)".to_string()),
+        1 => Ok(body.replacen(search, replace, 1)),
+        n => Err(format!(
+            "patch rejected: search text matched {n} times; provide more context to make it unique"
+        )),
+    }
+}
+
 fn req_str(args: &Value, key: &str) -> Result<String, String> {
     args.get(key)
         .and_then(Value::as_str)
@@ -1729,4 +1817,142 @@ fn parse_position_sec(args: &Value) -> Result<MovePosition<SectionId>, String> {
 #[allow(dead_code)]
 fn _parse_uuid(s: &str) -> Result<Uuid, String> {
     Uuid::parse_str(s).map_err(|e| format!("invalid UUID: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_workspace() -> (tempfile::TempDir, WorkspaceStore, RenderEngine, Workspace) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = WorkspaceStore::new(dir.path());
+        let (_, mut ws) = store.init().unwrap();
+        apply(
+            &mut ws,
+            Action::CreatePulse {
+                name: "Cycle 1".into(),
+            },
+        )
+        .unwrap();
+        apply(
+            &mut ws,
+            Action::CreateJob {
+                pulse: "Cycle 1".into(),
+                handle: "acme".into(),
+                posting: Posting::default(),
+            },
+        )
+        .unwrap();
+        let engine = RenderEngine::new(None);
+        (dir, store, engine, ws)
+    }
+
+    #[test]
+    fn patch_unique_text_replaces_once_and_rejects_ambiguous_or_missing() {
+        assert_eq!(
+            patch_unique_text("alpha beta gamma", "beta", "BETA").unwrap(),
+            "alpha BETA gamma"
+        );
+        // Empty replacement deletes the matched snippet.
+        assert_eq!(
+            patch_unique_text("alpha beta gamma", " beta", "").unwrap(),
+            "alpha gamma"
+        );
+        assert!(patch_unique_text("alpha beta", "", "x").is_err());
+        assert!(patch_unique_text("alpha beta", "missing", "x").is_err());
+        let multi = patch_unique_text("foo bar foo", "foo", "baz").unwrap_err();
+        assert!(multi.contains("matched 2 times"), "unexpected error: {multi}");
+    }
+
+    #[test]
+    fn patch_additional_and_patch_letter_reject_without_mutating() {
+        let (_dir, store, engine, mut ws) = test_workspace();
+        let key = ("Cycle 1".to_string(), "acme".to_string());
+        ws.jobs.get_mut(&key).unwrap().additional.body =
+            "= Portfolio\nBuilt with Rust.\nShipped with Rust.".into();
+        ws.jobs.get_mut(&key).unwrap().letter.body =
+            "I built fast tools in Rust.\nThank you for your time.".into();
+        store.save_job("Cycle 1", &ws.jobs[&key]).unwrap();
+
+        // Ambiguous search on additional.typ must fail and leave body untouched.
+        let rev_before = ws.jobs[&key].revision;
+        let err = dispatch_tool(
+            &mut ws,
+            &store,
+            &engine,
+            None,
+            "patch_additional",
+            &json!({
+                "pulse": "Cycle 1",
+                "handle": "acme",
+                "search": "with Rust",
+                "replace": "in Rust",
+            }),
+        )
+        .unwrap_err();
+        assert!(err.contains("2 times"));
+        assert_eq!(ws.jobs[&key].revision, rev_before);
+        assert!(ws.jobs[&key].additional.body.contains("Built with Rust."));
+
+        // Narrowed unique search succeeds and persists to additional.typ.
+        let ok = dispatch_tool(
+            &mut ws,
+            &store,
+            &engine,
+            None,
+            "patch_additional",
+            &json!({
+                "pulse": "Cycle 1",
+                "handle": "acme",
+                "search": "Built with Rust.",
+                "replace": "Built with Rust and Typst.",
+            }),
+        )
+        .unwrap();
+        assert_eq!(ok["ok"], true);
+        let on_disk = std::fs::read_to_string(store.job_dir("Cycle 1", "acme").join("additional.typ"))
+            .unwrap();
+        assert_eq!(
+            on_disk,
+            "= Portfolio\nBuilt with Rust and Typst.\nShipped with Rust."
+        );
+
+        // Missing search on letter.md fails without mutating.
+        let letter_rev = ws.jobs[&key].revision;
+        assert!(dispatch_tool(
+            &mut ws,
+            &store,
+            &engine,
+            None,
+            "patch_letter",
+            &json!({
+                "pulse": "Cycle 1",
+                "handle": "acme",
+                "search": "nonexistent phrase",
+                "replace": "x",
+            }),
+        )
+        .is_err());
+        assert_eq!(ws.jobs[&key].revision, letter_rev);
+
+        // Unique search on letter.md succeeds and persists.
+        let ok_l = dispatch_tool(
+            &mut ws,
+            &store,
+            &engine,
+            None,
+            "patch_letter",
+            &json!({
+                "pulse": "Cycle 1",
+                "handle": "acme",
+                "search": "fast tools in Rust",
+                "replace": "reliable desktop tools in Rust",
+            }),
+        )
+        .unwrap();
+        assert_eq!(ok_l["ok"], true);
+        let letter_disk =
+            std::fs::read_to_string(store.job_dir("Cycle 1", "acme").join("letter.md")).unwrap();
+        assert!(letter_disk.contains("reliable desktop tools in Rust"));
+    }
 }

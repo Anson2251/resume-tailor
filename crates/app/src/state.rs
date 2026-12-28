@@ -363,14 +363,16 @@ fn infer_mcp_focus(tool: &str, args: &Value) -> (Option<McpFocusTarget>, String)
             }),
             _ => None,
         },
-        "set_letter" => match (str_arg("pulse"), str_arg("handle")) {
+        "set_letter" | "patch_letter" => match (str_arg("pulse"), str_arg("handle")) {
             (Some(pulse), Some(handle)) => Some(McpFocusTarget::JobLetter { pulse, handle }),
             _ => None,
         },
-        "get_additional" | "set_additional" => match (str_arg("pulse"), str_arg("handle")) {
-            (Some(pulse), Some(handle)) => Some(McpFocusTarget::JobAdditional { pulse, handle }),
-            _ => None,
-        },
+        "get_additional" | "set_additional" | "patch_additional" => {
+            match (str_arg("pulse"), str_arg("handle")) {
+                (Some(pulse), Some(handle)) => Some(McpFocusTarget::JobAdditional { pulse, handle }),
+                _ => None,
+            }
+        }
         "get_jd" | "set_jd" => match (str_arg("pulse"), str_arg("handle")) {
             (Some(pulse), Some(handle)) => Some(McpFocusTarget::JobJd { pulse, handle }),
             _ => None,
@@ -475,7 +477,9 @@ pub fn tool_display_name(tool: &str) -> std::borrow::Cow<'static, str> {
         "create_job" => "Create Job",
         "set_jd" => "Update Job Description",
         "set_letter" => "Update Cover Letter",
+        "patch_letter" => "Patch Cover Letter",
         "set_additional" => "Update Additional Materials",
+        "patch_additional" => "Patch Additional Materials",
         "set_note" => "Save Note",
         // Resume Content
         "set_contact" => "Update Contact Info",

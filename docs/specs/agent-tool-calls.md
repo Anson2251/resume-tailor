@@ -73,7 +73,7 @@ The GUI also maintains `McpFocusTarget` (`Master`, `JobResume`, `JobLetter`, `Jo
 
 ---
 
-## 3. Tool Reference (35 Tools)
+## 3. Tool Reference (37 Tools)
 
 ### 3.1 Workspace & Discovery
 
@@ -99,7 +99,9 @@ The GUI also maintains `McpFocusTarget` (`Master`, `JobResume`, `JobLetter`, `Jo
 | `create_job` | Create Job | `pulse`, `handle` | `company`, `role`, `board`, `posting_id`, `url` | Create a fresh job inheriting Master/Pulse defaults live. |
 | `set_jd` | Update Job Description | `pulse`, `handle`, `text` | — | Replace a job's `jd.md`. |
 | `set_letter` | Update Cover Letter | `pulse`, `handle` | `body`, `signoff`, `show_re_line` | Update a job's cover letter (`letter.md`) and metadata. |
+| `patch_letter` | Patch Cover Letter | `pulse`, `handle`, `search`, `replace` | — | Exact search-and-replace on `letter.md`; rejects empty search, zero matches, or multiple matches. |
 | `set_additional` | Update Additional Materials | `pulse`, `handle` | `heading`, `body` | Update a job's customizable heading and/or raw Typst body (`additional.typ`). |
+| `patch_additional` | Patch Additional Materials | `pulse`, `handle`, `search`, `replace` | — | Exact search-and-replace on `additional.typ`; rejects empty search, zero matches, or multiple matches. |
 | `set_note` | Save Note | `id`, `title`, `body` | — | Create or update a shared workspace note (never exported to PDF). |
 
 ### 3.3 Resume Content

@@ -364,7 +364,7 @@
   ]
 }
 
-#let format-degree(degree, field, gpa, sep: " in ") = {
+#let format-degree(degree, field, gpa, sep: " in ", pursuing: false) = {
   let d = if degree == none { "" } else { degree.trim() }
   let fld = if field == none { "" } else { field.trim() }
   let g = if gpa == none { "" } else { gpa.trim() }
@@ -374,6 +374,9 @@
     d
   } else {
     fld
+  }
+  if pursuing and base != "" and not lower(base).starts-with("pursuing") {
+    base = "Pursuing " + base
   }
   if g != "" {
     if base != "" { base + ", GPA: " + g } else { "GPA: " + g }
@@ -497,7 +500,14 @@
       #render-body-markup(f.bullets, sp: sp, compact: compact, marker: bullet-marker, text-fill: body-fill)
     ] else if sec-id == "education" [
       #let dates = date-range(f.start_date, f.end_date)
-      #let deg-line = format-degree(f.degree, f.field, f.gpa, sep: if eff-variant == "minimal" { " · " } else { " in " })
+      #let is-pursuing = f.at("pursuing", default: "false") == "true"
+      #let deg-line = format-degree(
+        f.degree,
+        f.field,
+        f.gpa,
+        sep: if eff-variant == "minimal" { " · " } else { " in " },
+        pursuing: is-pursuing,
+      )
       #block(sticky: true, above: 0pt, below: 0pt, width: 100%)[
         #set block(spacing: 0.42em * sp)
         #set par(spacing: 0.42em * sp)

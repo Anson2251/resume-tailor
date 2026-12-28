@@ -388,3 +388,33 @@ fn pdf_metadata_sets_title_author_and_subject_with_endash() {
     let empty_pdf = engine.compile_resume(&empty_resume, None).unwrap();
     assert!(empty_pdf.bytes.starts_with(b"%PDF-"));
 }
+
+#[test]
+fn pursuing_flag_renders_in_education_degree_line() {
+    let mut ws = sample_workspace();
+    let engine = RenderEngine::new(None);
+
+    // Fixture has pursuing: true.
+    for tpl in ["compact", "classic", "modern", "minimal"] {
+        ws.master.layout.template = tpl.into();
+        let eff = resolve_resume(&ws.master, None, None);
+        let pdf = engine.compile_resume(&eff, None).unwrap();
+        let text = resume_tailor_render::extract_pdf_text(&pdf.bytes).unwrap();
+        assert!(
+            text.contains("Pursuing BCS"),
+            "{tpl} expected 'Pursuing BCS' in PDF text, got: {text}"
+        );
+    }
+
+    // Setting pursuing: false removes the prefix.
+    ws.master.education[0].pursuing = false;
+    ws.master.layout.template = "compact".into();
+    let eff = resolve_resume(&ws.master, None, None);
+    let pdf = engine.compile_resume(&eff, None).unwrap();
+    let text = resume_tailor_render::extract_pdf_text(&pdf.bytes).unwrap();
+    assert!(
+        !text.contains("Pursuing BCS"),
+        "did not expect 'Pursuing BCS' when pursuing=false, got: {text}"
+    );
+    assert!(text.contains("BCS in Computer Science"));
+}
