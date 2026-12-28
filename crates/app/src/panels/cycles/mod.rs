@@ -1,3 +1,4 @@
+mod board;
 mod list;
 
 use crate::icons::{fluent_icon, FluentIcon};
@@ -14,12 +15,22 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use resume_tailor_core::{Action, Scope};
+use std::collections::HashSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CyclesViewMode {
+    List,
+    Board,
+}
 
 /// Full-window Cycles manager (Pulse list on the left, jobs for the selected pulse on the right).
 pub struct CyclesPanel {
     focus_handle: FocusHandle,
     pub(super) state: SharedAppState,
     selected_pulse: Option<String>,
+    view_mode: CyclesViewMode,
+    pub(super) show_closed: bool,
+    pub(super) selected_jobs: HashSet<String>,
     filter_input: Entity<InputState>,
     pub(super) on_action: Box<dyn Fn(ExplorerAction, &mut Window, &mut App) + 'static>,
     _subs: Vec<Subscription>,
@@ -47,6 +58,9 @@ impl CyclesPanel {
             focus_handle: cx.focus_handle(),
             state,
             selected_pulse: initial_pulse,
+            view_mode: CyclesViewMode::List,
+            show_closed: true,
+            selected_jobs: HashSet::new(),
             filter_input,
             on_action: Box::new(on_action),
             _subs: vec![sub],
@@ -208,6 +222,7 @@ impl CyclesPanel {
                                                         == Some(name_del.as_str())
                                                     {
                                                         view.selected_pulse = None;
+                                                        view.selected_jobs.clear();
                                                     }
                                                     cx.notify();
                                                 });
@@ -217,6 +232,9 @@ impl CyclesPanel {
                             ),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.selected_pulse.as_deref() != Some(name_click.as_str()) {
+                            this.selected_jobs.clear();
+                        }
                         this.selected_pulse = Some(name_click.clone());
                         cx.notify();
                     })),
@@ -330,6 +348,12 @@ impl Render for CyclesPanel {
 
         if self.selected_pulse != active_pulse {
             self.selected_pulse = active_pulse.clone();
+            self.selected_jobs.clear();
+        }
+        // Drop any selected handles that no longer exist in the active pulse.
+        if !self.selected_jobs.is_empty() {
+            let valid: HashSet<&str> = jobs.iter().map(|j| j.handle.as_str()).collect();
+            self.selected_jobs.retain(|h| valid.contains(h.as_str()));
         }
 
         let left_col = self.render_pulse_sidebar(&pulses, active_pulse.as_deref(), &theme, cx);
@@ -337,7 +361,72 @@ impl Render for CyclesPanel {
         let right_col = if let Some(pulse_name) = active_pulse {
             let pulse_for_add = pulse_name.clone();
             let pulse_for_ren = pulse_name.clone();
-            let body = self.render_job_list(&pulse_name, jobs, &theme, cx);
+            let closed_count = jobs.iter().filter(|j| j.status.is_closed()).count();
+            let selected_count = self.selected_jobs.len();
+            let view_mode = self.view_mode;
+            let show_closed = self.show_closed;
+
+            let body = match view_mode {
+                CyclesViewMode::List => self
+                    .render_job_list(&pulse_name, jobs, &theme, cx)
+                    .into_any_element(),
+                CyclesViewMode::Board => self
+                    .render_job_board(&pulse_name, jobs, &theme, cx)
+                    .into_any_element(),
+            };
+
+            let mode_toggle = div()
+                .flex()
+                .items_center()
+                .p_0p5()
+                .rounded_sm()
+                .bg(theme.muted)
+                .border_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .id("cycles-view-list")
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .text_xs()
+                        .cursor_pointer()
+                        .when(view_mode == CyclesViewMode::List, |d| {
+                            d.bg(theme.background)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.foreground)
+                        })
+                        .when(view_mode != CyclesViewMode::List, |d| {
+                            d.text_color(theme.muted_foreground)
+                        })
+                        .child("List")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.view_mode = CyclesViewMode::List;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .id("cycles-view-board")
+                        .px_2()
+                        .py_1()
+                        .rounded_sm()
+                        .text_xs()
+                        .cursor_pointer()
+                        .when(view_mode == CyclesViewMode::Board, |d| {
+                            d.bg(theme.background)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.foreground)
+                        })
+                        .when(view_mode != CyclesViewMode::Board, |d| {
+                            d.text_color(theme.muted_foreground)
+                        })
+                        .child("Board")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.view_mode = CyclesViewMode::Board;
+                            cx.notify();
+                        })),
+                );
 
             div()
                 .flex_1()
@@ -390,22 +479,92 @@ impl Render for CyclesPanel {
                         )
                         .child(
                             div()
-                                .id("cycles-add-job")
-                                .px_2p5()
-                                .py_1p5()
-                                .rounded_sm()
-                                .bg(theme.primary)
-                                .text_color(theme.primary_foreground)
-                                .text_xs()
                                 .flex()
                                 .items_center()
-                                .gap_1()
-                                .cursor_pointer()
-                                .child(fluent_icon(FluentIcon::Add, theme.primary_foreground))
-                                .child("Job")
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open_new_job_dialog(pulse_for_add.clone(), window, cx);
-                                })),
+                                .gap_2()
+                                .when(view_mode == CyclesViewMode::Board && selected_count > 0, |d| {
+                                    d.child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_sm()
+                                            .border_1()
+                                            .border_color(theme.primary.opacity(0.4))
+                                            .bg(theme.primary.opacity(0.1))
+                                            .text_xs()
+                                            .text_color(theme.primary)
+                                            .child(format!("{selected_count} selected"))
+                                            .child(
+                                                div()
+                                                    .id("cycles-clear-selection")
+                                                    .cursor_pointer()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child("Clear")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        this.selected_jobs.clear();
+                                                        cx.notify();
+                                                    })),
+                                            ),
+                                    )
+                                })
+                                .when(view_mode == CyclesViewMode::Board, |d| {
+                                    d.child(
+                                        div()
+                                            .id("cycles-toggle-closed")
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_sm()
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .bg(if show_closed {
+                                                theme.secondary
+                                            } else {
+                                                theme.background
+                                            })
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .cursor_pointer()
+                                            .child(if show_closed {
+                                                format!("Hide closed ({closed_count})")
+                                            } else {
+                                                format!("Show closed ({closed_count})")
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_closed = !this.show_closed;
+                                                cx.notify();
+                                            })),
+                                    )
+                                })
+                                .child(mode_toggle)
+                                .child(
+                                    div()
+                                        .id("cycles-add-job")
+                                        .px_2p5()
+                                        .py_1p5()
+                                        .rounded_sm()
+                                        .bg(theme.primary)
+                                        .text_color(theme.primary_foreground)
+                                        .text_xs()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .cursor_pointer()
+                                        .child(fluent_icon(
+                                            FluentIcon::Add,
+                                            theme.primary_foreground,
+                                        ))
+                                        .child("Job")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.open_new_job_dialog(
+                                                pulse_for_add.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                ),
                         ),
                 )
                 .child(body)
