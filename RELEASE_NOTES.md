@@ -1,5 +1,38 @@
 # RELEASE NOTES
 
+## 0.4.0
+
+> **Kanban pipeline, Markdown JD reading, Additional Materials, global search, and SEP-2640 Skills over MCP**
+
+`0.4.0` rounds out the Rust + GPUI workbench with faster navigation, multi-select application tracking, cleaner document reading, and native SEP-2640 Skills support for MCP clients.
+
+### What's new
+
+#### Kanban board & Job Brief dialog
+- **List | Board toggle in Pulses:** track jobs across `Draft`, `Applied`, `Interviewing`, `Offer`, `Rejected`, and `Withdrawn` in a horizontally scrollable Kanban board, with a **Hide closed / Show closed** toggle for `Rejected` and `Withdrawn`.
+- **Multi-select & bulk move:** check multiple cards to drag-and-drop them together between columns (or bulk-move via the right-click context menu).
+- **Job Brief confirmation dialog:** clicking a job in either List or Board view opens a compact brief showing status, posting metadata, document summary, a selectable Markdown JD preview, and quick links before opening the editor.
+
+#### JD panel & Additional Materials
+- **Markdown JD preview:** `jd.md` now has a **Preview | Edit** toggle rendered with selectable Markdown (defaults to Preview when populated, Edit when empty) and a collapsible **Details** metadata section for side-by-side reading.
+- **Additional Materials (`additional.typ`):** a new per-job raw Typst document with a customizable heading that inherits your effective resume accent/density/paper and cover letter font, and exports to `additional-materials.pdf`.
+- **Live job display name syncing:** editing a job's company or role updates headers, lists, Kanban cards, and Job Brief dialogs immediately.
+
+#### Search, persistence, and editing polish
+- **Global search (`Cmd/Ctrl+K`):** virtualized, debounced search across Master, jobs, and notes.
+- **Workspace session persistence:** open tabs and the active pulse are saved per workspace, and jobs sort newest-first by activity time.
+- **Degree pursuing checkbox & prefix:** mark in-progress degrees and automatically prefix them with `Pursuing` in rendered PDFs.
+- **PDF metadata & error ergonomics:** exported PDFs include title metadata with en dashes, and Typst compile errors are copyable.
+- **Consistent monochrome active states:** unified active-item styling (neutral grey fill with crisp white/black border) across the rail, Pulses, Jobs, Notes, and Templates while keeping built-in monochrome primary buttons.
+
+#### MCP: SEP-2640 Skills & patch tools
+- **SEP-2640 Skills (`io.modelcontextprotocol/skills`):** bundled manuals are now exposed via `skills/list`, `skills/get`, and `resources/read` (`skill://<name>/SKILL.md` with SHA-256 digests and byte sizes). When the connected client also negotiates `io.modelcontextprotocol/skills`, legacy `list_manuals` / `read_manual` tools are automatically hidden and disabled; clients without the extension keep using them seamlessly.
+- **`patch_letter` & `patch_additional`:** exact, unique search-and-replace tools for `letter.md` and `additional.typ` that reject empty, missing, or ambiguous matches.
+- **Human-readable MCP tool names** in the workbench activity feed.
+
+### Data & compatibility
+- No breaking workspace changes — existing `0.3.0` workspaces open as-is.
+
 ## 0.3.0
 
 > **Plain-file workspaces, Mira leaves so your own agent can come, and a native Rust + Typst rewrite**

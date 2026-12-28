@@ -6803,7 +6803,7 @@ dependencies = [
 
 [[package]]
 name = "resume-tailor"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "gpui-kit",
@@ -6821,7 +6821,7 @@ dependencies = [
 
 [[package]]
 name = "resume-tailor-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "serde",
@@ -6831,7 +6831,7 @@ dependencies = [
 
 [[package]]
 name = "resume-tailor-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6854,7 +6854,7 @@ dependencies = [
 
 [[package]]
 name = "resume-tailor-render"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "markdown",
@@ -6873,7 +6873,7 @@ dependencies = [
 
 [[package]]
 name = "resume-tailor-store"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "flate2",
