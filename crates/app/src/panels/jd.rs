@@ -3,9 +3,17 @@ use crate::state::SharedAppState;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dock::{BasePanel, Panel, PanelEvent};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JdViewMode {
+    Preview,
+    Edit,
+}
 
 /// Job Description (`jd.md`) & Job Metadata tab — drag next to Resume or Cover Letter for bi-panel reading!
 pub struct JdPanel {
@@ -14,6 +22,8 @@ pub struct JdPanel {
     pulse: String,
     handle: String,
     synced_version: u64,
+    view_mode: JdViewMode,
+    show_metadata: bool,
     company_input: Entity<InputState>,
     role_input: Entity<InputState>,
     posting_id_input: Entity<InputState>,
@@ -37,6 +47,12 @@ impl JdPanel {
             let posting = job.map(|j| j.posting.clone()).unwrap_or_default();
             let text = job.map(|j| j.jd.clone()).unwrap_or_default();
             (guard.version, posting, text)
+        };
+
+        let initial_mode = if jd_text.trim().is_empty() {
+            JdViewMode::Edit
+        } else {
+            JdViewMode::Preview
         };
 
         let company_input = cx.new(|cx| {
@@ -128,6 +144,8 @@ impl JdPanel {
             pulse,
             handle,
             synced_version: ver,
+            view_mode: initial_mode,
+            show_metadata: true,
             company_input,
             role_input,
             posting_id_input,
@@ -301,6 +319,9 @@ impl Render for JdPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_if_external_change(window, cx);
         let theme = cx.theme().clone();
+        let view_mode = self.view_mode;
+        let show_metadata = self.show_metadata;
+        let jd_text = self.jd_input.read(cx).value().to_string();
 
         let field_cell = |label: &'static str, input: &Entity<InputState>| {
             div()
@@ -317,6 +338,59 @@ impl Render for JdPanel {
                 )
                 .child(Input::new(input).small())
         };
+
+        let mode_toggle = div()
+            .flex()
+            .items_center()
+            .p_0p5()
+            .rounded_sm()
+            .bg(theme.muted)
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .id("jd-mode-preview")
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .text_xs()
+                    .cursor_pointer()
+                    .when(view_mode == JdViewMode::Preview, |d| {
+                        d.bg(theme.background)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                    })
+                    .when(view_mode != JdViewMode::Preview, |d| {
+                        d.text_color(theme.muted_foreground)
+                    })
+                    .child("Preview")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.view_mode = JdViewMode::Preview;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("jd-mode-edit")
+                    .px_2()
+                    .py_0p5()
+                    .rounded_sm()
+                    .text_xs()
+                    .cursor_pointer()
+                    .when(view_mode == JdViewMode::Edit, |d| {
+                        d.bg(theme.background)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                    })
+                    .when(view_mode != JdViewMode::Edit, |d| {
+                        d.text_color(theme.muted_foreground)
+                    })
+                    .child("Edit")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.view_mode = JdViewMode::Edit;
+                        cx.notify();
+                    })),
+            );
 
         div()
             .id("jd-panel-root")
@@ -352,20 +426,41 @@ impl Render for JdPanel {
                             )),
                     )
                     .child(
-                        div().flex_shrink_0().child(
-                            Button::new("btn-import-jd-pdf")
-                                .ghost()
-                                .small()
-                                .tooltip("Import JD from PDF and copy PDF to job folder")
-                                .child(fluent_icon(
-                                    FluentIcon::DocumentPdf,
-                                    theme.secondary_foreground,
-                                ))
-                                .child("Import PDF")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.trigger_import_jd_pdf(window, cx);
-                                })),
-                        ),
+                        div()
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new("btn-toggle-jd-meta")
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Show or hide posting metadata")
+                                    .child(if show_metadata {
+                                        "Hide details"
+                                    } else {
+                                        "Details"
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_metadata = !this.show_metadata;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(mode_toggle)
+                            .child(
+                                Button::new("btn-import-jd-pdf")
+                                    .ghost()
+                                    .small()
+                                    .tooltip("Import JD from PDF and copy PDF to job folder")
+                                    .child(fluent_icon(
+                                        FluentIcon::DocumentPdf,
+                                        theme.secondary_foreground,
+                                    ))
+                                    .child("Import PDF")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.trigger_import_jd_pdf(window, cx);
+                                    })),
+                            ),
                     ),
             )
             .when_some(self.status_msg.clone(), |d, (msg, is_err)| {
@@ -390,40 +485,62 @@ impl Render for JdPanel {
                         .child(msg),
                 )
             })
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .px_4()
-                    .py_3()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .bg(theme.group_box)
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
+            .when(show_metadata, |d| {
+                d.child(
+                    div()
+                        .flex_shrink_0()
+                        .px_4()
+                        .py_3()
+                        .border_b_1()
+                        .border_color(theme.border)
+                        .bg(theme.group_box)
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .gap_3()
+                                .child(field_cell("Company", &self.company_input))
+                                .child(field_cell("Role", &self.role_input)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_3()
+                                .child(field_cell("Posting ID", &self.posting_id_input))
+                                .child(field_cell("Posting URL", &self.url_input)),
+                        ),
+                )
+            })
+            .child(match view_mode {
+                JdViewMode::Preview => div()
+                    .id("jd-preview-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .p_5()
+                    .child(if jd_text.trim().is_empty() {
                         div()
-                            .flex()
-                            .gap_3()
-                            .child(field_cell("Company", &self.company_input))
-                            .child(field_cell("Role", &self.role_input)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_3()
-                            .child(field_cell("Posting ID", &self.posting_id_input))
-                            .child(field_cell("Posting URL", &self.url_input)),
-                    ),
-            )
-            .child(
-                div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child("No job description saved yet. Switch to Edit or Import PDF.")
+                            .into_any_element()
+                    } else {
+                        TextView::markdown("jd-panel-md-preview", jd_text)
+                            .selectable(true)
+                            .into_any_element()
+                    })
+                    .overflow_y_scrollbar()
+                    .into_any_element(),
+                JdViewMode::Edit => div()
                     .id("jd-scroll")
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
                     .p_4()
-                    .child(Textarea::new(&self.jd_input).h_full()),
-            )
+                    .child(Textarea::new(&self.jd_input).h_full())
+                    .into_any_element(),
+            })
     }
 }

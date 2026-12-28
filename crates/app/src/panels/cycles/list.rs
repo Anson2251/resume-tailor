@@ -1,14 +1,14 @@
 use super::CyclesPanel;
 use crate::icons::{fluent_icon, FluentIcon};
 use crate::panels::dialogs::open_confirm_delete_dialog;
-use crate::panels::job_ui::{status_badge, status_dot, JobSummary};
+use crate::panels::job_ui::{open_job_brief_dialog, status_badge, status_dot, JobSummary};
 use crate::panels::ExplorerAction;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::{Sizable, Theme};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use resume_tailor_core::{Action, Scope};
+use resume_tailor_core::Action;
 
 impl CyclesPanel {
     pub(super) fn render_job_list(
@@ -96,8 +96,7 @@ impl CyclesPanel {
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(theme.foreground)
                                             .child(display_name),
-                                    )
-                                    .child(status_badge(job.status, theme)),
+                                    ),
                             )
                             .child(
                                 div()
@@ -110,13 +109,19 @@ impl CyclesPanel {
                                     .child(format!("{subtitle}  ·  {}", job.handle)),
                             )
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                (this.on_action)(
-                                    ExplorerAction::OpenEditor(Scope::Job {
-                                        pulse: p_open.clone(),
-                                        handle: h_open.clone(),
-                                    }),
+                                let state = this.state.clone();
+                                let weak_self = cx.entity().downgrade();
+                                open_job_brief_dialog(
+                                    state,
+                                    p_open.clone(),
+                                    h_open.clone(),
                                     window,
                                     cx,
+                                    move |action, window, cx| {
+                                        let _ = weak_self.update(cx, |this, cx| {
+                                            (this.on_action)(action, window, cx);
+                                        });
+                                    },
                                 );
                             })),
                     )
@@ -126,6 +131,7 @@ impl CyclesPanel {
                             .items_center()
                             .flex_shrink_0()
                             .gap_1p5()
+                            .child(div().mr_1().child(status_badge(job.status, theme)))
                             .child(
                                 Button::new(ElementId::Name(
                                     format!("cycle-job-cl-{j_idx}").into(),

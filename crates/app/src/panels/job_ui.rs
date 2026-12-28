@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::text::TextView;
 use gpui_kit::component::{ActiveTheme, Sizable, Theme, WindowExt as _};
 use gpui_kit::*;
 use resume_tailor_core::{Scope, Status, Workspace};
@@ -119,18 +120,7 @@ pub fn open_job_brief_dialog(
             return;
         };
         let jd_trimmed = job.jd.trim();
-        let jd_preview = if jd_trimmed.is_empty() {
-            None
-        } else {
-            let mut chars = jd_trimmed.chars();
-            let snippet: String = chars.by_ref().take(600).collect();
-            let truncated = chars.next().is_some();
-            Some(if truncated {
-                format!("{snippet}…")
-            } else {
-                snippet
-            })
-        };
+        let jd_preview = (!jd_trimmed.is_empty()).then(|| jd_trimmed.to_string());
         (
             if job.name.is_empty() {
                 handle.clone()
@@ -309,8 +299,8 @@ pub fn open_job_brief_dialog(
                     .child(
                         div()
                             .id("job-brief-jd-preview")
-                            .max_h(px(180.0))
-                            .p_2p5()
+                            .max_h(px(280.0))
+                            .p_3()
                             .rounded_sm()
                             .border_1()
                             .border_color(theme.border)
@@ -321,11 +311,14 @@ pub fn open_job_brief_dialog(
                             } else {
                                 theme.muted_foreground
                             })
-                            .child(
-                                jd_preview
-                                    .clone()
-                                    .unwrap_or_else(|| "No job description saved yet.".to_string()),
-                            )
+                            .child(match jd_preview.clone() {
+                                Some(md) => TextView::markdown("job-brief-jd-md", md)
+                                    .selectable(true)
+                                    .into_any_element(),
+                                None => div()
+                                    .child("No job description saved yet.")
+                                    .into_any_element(),
+                            })
                             .overflow_y_scrollbar(),
                     ),
             )
@@ -389,7 +382,7 @@ pub fn open_job_brief_dialog(
 
         dialog
             .title(display_name.clone())
-            .w(px(500.0))
+            .w(px(580.0))
             .child(body)
             .on_ok(move |_, window, cx| {
                 commit_enter(window, cx);
