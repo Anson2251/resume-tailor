@@ -1,4 +1,4 @@
-export const version = "0.4.0";
+export const version = __APP_VERSION__;
 export const repoUrl = "https://github.com/Anson2251/resume-tailor";
 export const releasesUrl = `${repoUrl}/releases`;
 export const latestReleaseUrl = `${repoUrl}/releases/latest`;
